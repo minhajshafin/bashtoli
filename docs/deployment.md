@@ -52,13 +52,14 @@ Configured in `vercel.json`:
 1. **Create Project**: In [Supabase Dashboard](https://supabase.com/dashboard), create a new project in region **Singapore (`ap-southeast-1`)**.
 2. **Apply Database Schema**:
    - **Option A (Recommended)**: Open **SQL Editor** → **New Query**, paste the entire contents of [`supabase/scripts/master-schema.sql`](file:///home/billy/Projects/bashtoli/supabase/scripts/master-schema.sql), and click **Run**.
-   - **Option B (Sequential Migrations)**: Run the 6 migrations in order from `supabase/migrations/`:
+   - **Option B (Sequential Migrations)**: Run the 7 migrations in order from `supabase/migrations/`:
      1. `001_types_and_extensions.sql` (Enums, extensions, `app_private` schema)
      2. `002_core_tables.sql` (16 core tables and relational constraints)
      3. `003_indexes.sql` (Storefront and search performance indexes)
      4. `004_functions_and_triggers.sql` (Audit loggers, order number generator, atomic RPCs)
      5. `005_row_level_security.sql` (Hardened RLS policies for all 16 tables)
      6. `006_storage.sql` (`product-images` bucket and RLS policies)
+     7. `007_table_grants.sql` (Explicit least-privilege `GRANT`/`REVOKE` permissions on all 16 tables)
 3. **Verify Storage Bucket**: In **Storage** → verify the `product-images` bucket exists with public read access and 5MB file limit (`5242880` bytes). All storefront imagery (product gallery, category covers, hero slides) resides in this single bucket.
 4. **Bootstrap Owner Admin Account**: See the step-by-step section below.
 

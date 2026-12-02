@@ -245,7 +245,7 @@ bashtoli/
 │   ├── utils/                  # Utility helpers (url, safe-redirect, action-error, order-token)
 │   └── validations/            # Zod validation schemas
 ├── supabase/                   # Database configuration
-│   ├── migrations/             # 6 consolidated production SQL migrations
+│   ├── migrations/             # Numbered production SQL migrations (001–007+)
 │   ├── scripts/                # Master schema, test seed, and admin bootstrap scripts
 │   └── tests/                  # SQL smoke test suites (place_order_smoke.sql)
 ├── tests/                      # Automated test suites
