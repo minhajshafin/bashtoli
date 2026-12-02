@@ -4,6 +4,7 @@ import {
   signupAction,
   verifySignupOtpAction,
   resendSignupOtpAction,
+  logoutAction,
   forgotPasswordAction,
   resendRecoveryOtpAction,
   verifyRecoveryOtpAction,
@@ -105,6 +106,66 @@ describe('Auth OTP & password server actions (lib/actions/auth.ts)', () => {
       expect(res.unconfirmedEmail).toBe('customer@example.com')
       expect(res.error).toContain('verify your email address')
     })
+
+    it('blocks rate-limited login attempts before calling Supabase auth', async () => {
+      mockCheckAuthRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 30 })
+
+      const formData = new FormData()
+      formData.set('email', 'customer@example.com')
+      formData.set('password', 'Password123!')
+
+      const res = await loginAction({ error: null }, formData)
+      expect(res.error).toContain('Too many login attempts')
+      expect(mockSignInWithPassword).not.toHaveBeenCalled()
+    })
+
+    it('sanitizes invalid credential errors and redirects based on role and safe redirectTo', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: null },
+        error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 },
+      })
+
+      const badForm = new FormData()
+      badForm.set('email', 'customer@example.com')
+      badForm.set('password', 'WrongPass1!')
+      const badRes = await loginAction({ error: null }, badForm)
+      expect(badRes.error).toBe('Invalid email or password. Please try again.')
+      consoleSpy.mockRestore()
+
+      // Staff/admin defaults to /admin when redirectTo is unsafe or empty
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: { id: 'staff-1' } },
+        error: null,
+      })
+      mockProfileMaybeSingle.mockResolvedValueOnce({ data: { role: 'staff' }, error: null })
+      const staffForm = new FormData()
+      staffForm.set('email', 'staff@example.com')
+      staffForm.set('password', 'StaffPass1!')
+      staffForm.set('redirectTo', '//evil.com')
+      await expect(loginAction({ error: null }, staffForm)).rejects.toThrow('NEXT_REDIRECT:/admin')
+
+      // Customer with safe redirectTo goes to intended path
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: { id: 'cust-1' } },
+        error: null,
+      })
+      mockProfileMaybeSingle.mockResolvedValueOnce({ data: { role: 'customer' }, error: null })
+      const custForm = new FormData()
+      custForm.set('email', 'cust@example.com')
+      custForm.set('password', 'CustPass1!')
+      custForm.set('redirectTo', '/account/orders')
+      await expect(loginAction({ error: null }, custForm)).rejects.toThrow(
+        'NEXT_REDIRECT:/account/orders'
+      )
+    })
+  })
+
+  describe('logoutAction', () => {
+    it('signs out and redirects to /products', async () => {
+      await expect(logoutAction()).rejects.toThrow('NEXT_REDIRECT:/products')
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('signupAction & verifySignupOtpAction', () => {
@@ -171,6 +232,52 @@ describe('Auth OTP & password server actions (lib/actions/auth.ts)', () => {
       })
       expect(res.success).toBe(true)
       expect(res.error).toBeNull()
+    })
+
+    it('enforces signup per-email send rate limit and immediate session redirect when confirmations disabled', async () => {
+      mockCheckOtpSendRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 120 })
+      const rateForm = new FormData()
+      rateForm.set('fullName', 'Minhaj Shafin')
+      rateForm.set('email', 'customer@example.com')
+      rateForm.set('password', 'SecurePass123!')
+      rateForm.set('confirmPassword', 'SecurePass123!')
+
+      const rateRes = await signupAction({ error: null }, rateForm)
+      expect(rateRes.error).toContain('Too many verification emails requested')
+      expect(mockSignUp).not.toHaveBeenCalled()
+
+      // When email confirmation is disabled, signUp returns session and redirects immediately
+      mockSignUp.mockResolvedValueOnce({
+        data: { user: { id: 'user-immediate' }, session: { access_token: 'tok' } },
+        error: null,
+      })
+      await expect(signupAction({ error: null }, rateForm)).rejects.toThrow(
+        'NEXT_REDIRECT:/account'
+      )
+    })
+
+    it('redirects verified admin to /admin and preserves anti-enumeration on non-429 resend error', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockProfileMaybeSingle.mockResolvedValueOnce({ data: { role: 'admin' }, error: null })
+
+      const verifyForm = new FormData()
+      verifyForm.set('email', 'admin@example.com')
+      verifyForm.set('token', '123456')
+      await expect(verifySignupOtpAction({ error: null }, verifyForm)).rejects.toThrow(
+        'NEXT_REDIRECT:/admin'
+      )
+
+      // Non-429 resend error should still return generic success to avoid email enumeration
+      mockResend.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'User not found', code: 'user_not_found', status: 400 },
+      })
+      const resendForm = new FormData()
+      resendForm.set('email', 'nobody@example.com')
+      const resendRes = await resendSignupOtpAction({ error: null }, resendForm)
+      expect(resendRes.success).toBe(true)
+      expect(resendRes.error).toBeNull()
+      consoleSpy.mockRestore()
     })
   })
 
@@ -247,6 +354,51 @@ describe('Auth OTP & password server actions (lib/actions/auth.ts)', () => {
       expect(res.success).toBe(true)
       expect(res.error).toBeNull()
     })
+
+    it('enforces IP and per-email rate limits on forgotPasswordAction and hides non-429 errors for anti-enumeration', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const formData = new FormData()
+      formData.set('email', 'customer@example.com')
+
+      mockCheckAuthRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 30 })
+      const ipLimitedRes = await forgotPasswordAction({ error: null }, formData)
+      expect(ipLimitedRes.error).toContain('Too many password reset requests')
+      expect(mockResetPasswordForEmail).not.toHaveBeenCalled()
+
+      mockCheckOtpSendRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 300 })
+      const emailLimitedRes = await forgotPasswordAction({ error: null }, formData)
+      expect(emailLimitedRes.error).toContain('Too many reset codes requested')
+      expect(mockResetPasswordForEmail).not.toHaveBeenCalled()
+
+      // Non-429 Supabase failure still returns generic success (anti-enumeration)
+      mockResetPasswordForEmail.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'Internal provider error', code: 'unexpected_failure', status: 500 },
+      })
+      const genericRes = await forgotPasswordAction({ error: null }, formData)
+      expect(genericRes).toEqual({ error: null, success: true, email: 'customer@example.com' })
+      consoleSpy.mockRestore()
+    })
+
+    it('enforces rate limits and anti-enumeration on resendRecoveryOtpAction', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const formData = new FormData()
+      formData.set('email', 'customer@example.com')
+
+      mockCheckOtpSendRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 180 })
+      const limitedRes = await resendRecoveryOtpAction({ error: null }, formData)
+      expect(limitedRes.error).toContain('Too many reset codes requested')
+      expect(mockResetPasswordForEmail).not.toHaveBeenCalled()
+
+      mockResetPasswordForEmail.mockResolvedValueOnce({
+        data: null,
+        error: { message: 'User not found', code: 'user_not_found', status: 400 },
+      })
+      const non429Res = await resendRecoveryOtpAction({ error: null }, formData)
+      expect(non429Res.success).toBe(true)
+      expect(non429Res.error).toBeNull()
+      consoleSpy.mockRestore()
+    })
   })
 
   describe('resetPasswordAction', () => {
@@ -275,6 +427,28 @@ describe('Auth OTP & password server actions (lib/actions/auth.ts)', () => {
       const res = await resetPasswordAction({ error: null }, formData)
 
       expect(res).toEqual({ error: null, success: true })
+    })
+
+    it('enforces IP rate limit and surfaces mapped error if updateUser fails', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockCheckAuthRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 30 })
+
+      const formData = new FormData()
+      formData.set('password', 'NewSecurePass123!')
+      formData.set('confirmPassword', 'NewSecurePass123!')
+
+      const rlRes = await resetPasswordAction({ error: null }, formData)
+      expect(rlRes.error).toContain('Too many password reset attempts')
+      expect(mockUpdateUser).not.toHaveBeenCalled()
+
+      mockUpdateUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: { code: 'same_password', message: 'New password should be different' },
+      })
+      const samePassRes = await resetPasswordAction({ error: null }, formData)
+      expect(samePassRes.error).toBe('New password must be different from your current password.')
+      expect(mockSignOut).not.toHaveBeenCalled()
+      consoleSpy.mockRestore()
     })
   })
 })

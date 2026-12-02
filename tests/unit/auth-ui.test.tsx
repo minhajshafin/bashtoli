@@ -3,6 +3,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { AuthForm } from '@/components/storefront/auth-form'
 import ForgotPasswordPage from '@/app/(auth)/forgot-password/page'
+import ResetPasswordPage from '@/app/(auth)/reset-password/page'
+
+const mockBrowserGetUser = vi.fn()
+
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: vi.fn(() => ({
+    auth: {
+      getUser: mockBrowserGetUser,
+    },
+  })),
+}))
 
 const mockLoginAction = vi.fn()
 const mockSignupAction = vi.fn()
@@ -171,5 +182,73 @@ describe('OTP Auth & Recovery UI flows', () => {
     })
     expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Verification Code/i)).toBeInTheDocument()
+  })
+
+  describe('ResetPasswordPage fallback and session bridge', () => {
+    it('renders OTP recovery form when no session is active and transitions to New Password after verify', async () => {
+      mockBrowserGetUser.mockResolvedValueOnce({ data: { user: null } })
+      mockVerifyRecoveryOtpAction.mockResolvedValueOnce({
+        error: null,
+        verified: true,
+        email: 'recover@example.com',
+      })
+
+      render(<ResetPasswordPage />)
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Verify Reset Code' })).toBeInTheDocument()
+      })
+
+      fireEvent.change(screen.getByLabelText(/Email Address/i), {
+        target: { value: 'recover@example.com' },
+      })
+      fireEvent.change(screen.getByLabelText(/Verification Code/i), {
+        target: { value: '123456' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Verify Code' }))
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'New Password' })).toBeInTheDocument()
+      })
+    })
+
+    it('renders New Password directly when recovery session cookie already exists', async () => {
+      mockBrowserGetUser.mockResolvedValueOnce({ data: { user: { id: 'user-1' } } })
+
+      render(<ResetPasswordPage />)
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'New Password' })).toBeInTheDocument()
+      })
+    })
+
+    it('exchanges legacy hash tokens via POST /api/auth/callback and shows New Password', async () => {
+      const originalHash = window.location.hash
+      const replaceSpy = vi.spyOn(window.history, 'replaceState')
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true }), { status: 200 })
+      )
+
+      window.location.hash = '#access_token=acc123&refresh_token=ref456&type=recovery'
+
+      try {
+        render(<ResetPasswordPage />)
+
+        await waitFor(() => {
+          expect(screen.getByRole('heading', { name: 'New Password' })).toBeInTheDocument()
+        })
+
+        expect(fetchSpy).toHaveBeenCalledWith('/api/auth/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: 'acc123', refresh_token: 'ref456' }),
+        })
+        expect(replaceSpy).toHaveBeenCalled()
+      } finally {
+        window.location.hash = originalHash
+        fetchSpy.mockRestore()
+        replaceSpy.mockRestore()
+      }
+    })
   })
 })
