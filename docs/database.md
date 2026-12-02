@@ -173,7 +173,7 @@ One row per sellable SKU.
 | `subtotal` | numeric | |
 | `delivery_fee` | numeric | ৳70 inside Dhaka, ৳120 outside Dhaka, 0 for pickup |
 | `total` | numeric | |
-| `status` | enum | See order workflow in [PRD](./prd.md) |
+| `status` | enum | `pending` \| `confirmed` \| `shipped` \| `out_for_delivery` \| `delivered` \| `cancelled` |
 | `created_at` | timestamptz | |
 | `updated_at` | timestamptz | |
 
@@ -292,7 +292,6 @@ Create upfront:
 | Concurrent orders for last item | DB transaction: `UPDATE ... WHERE stock_qty >= qty`; fail if 0 rows affected |
 | Order cancelled | Restock all items in `order_items` |
 | Deactivated product | Hidden from storefront; cart shows "unavailable" |
-| Made-to-order products | Display lead time on PDP if owner sets it (field TBD) |
 
 No reservation holds for v1 — transactional stock decrement at order creation is sufficient at this order volume.
 
@@ -329,9 +328,9 @@ Example: `ORD-20260703-0042`
 - Sequential counter per day
 - Unique constraint + index on `orders.order_number`
 
-## 9. Consolidated Database Migrations
+## 9. Database Migrations
 
-The database schema is organized into **6 sequential, consolidated baseline migrations** in `supabase/migrations/`:
+The database schema consists of **6 immutable baseline migrations** (`001`–`006`) plus append-only post-launch migrations (`007+`) in `supabase/migrations/`:
 
 | Migration File | Description |
 |---|---|
@@ -340,9 +339,10 @@ The database schema is organized into **6 sequential, consolidated baseline migr
 | `003_indexes.sql` | High-performance query indexes for storefront navigation (`idx_products_category_id`, `idx_products_active`), variant lookups (`idx_variants_product_id`), featured collage (`idx_categories_featured`), hero slides (`idx_hero_slides_sort`), and order querying (`idx_orders_order_number`, `idx_orders_status`, `idx_orders_user_id`). |
 | `004_functions_and_triggers.sql` | Automated timestamp triggers (`set_updated_at`), audit log immutability trigger (`prevent_audit_log_modification`), auth user signup hook (`handle_new_user`), `app_private` helper functions (`is_admin`, `is_staff_or_admin`), advisory-locked order generator (`generate_order_number`), and atomic RPCs (`place_order` with access token generation, `cancel_order` with 24h placement rule, `increment_stock`, `cart_add_or_increment`, `find_unclaimed_guest_orders`, `claim_guest_orders` email-only). Hardened with `SET search_path = public` and least-privilege permission grants. |
 | `005_row_level_security.sql` | Enables RLS on all 16 tables with non-recursive, hardened security policies. Restricts customer access to owned data, protects draft catalog items, isolates admin role updates, and prevents public listing of sensitive records. |
-| `006_storage.sql` | Provisions the `product-images` storage bucket, sets staff/admin storage RLS policies, and establishes final table-level privilege hardening (restricts authenticated `orders` UPDATE to `(status)`, revokes direct table access from `anon`, and revokes `TRUNCATE`/`TRIGGER`/`REFERENCES`). |
+| `006_storage.sql` | Provisions the `product-images` storage bucket (5 MB limit; JPEG, PNG, WebP), sets staff/admin storage RLS policies, and establishes initial table-level privilege hardening (restricts authenticated `orders` UPDATE to `(status)`, revokes direct table access from `anon`, and revokes `TRUNCATE`/`TRIGGER`/`REFERENCES`). |
+| `007_table_grants.sql` | Ensures explicit `GRANT`/`REVOKE` permissions and sequence grants across all 16 public tables (catalog public read + staff/admin write; customer CRUD on `profiles`, `addresses`, `carts`, `cart_items`, `wishlist`; `orders` restricted to `SELECT` + `UPDATE (status)` + `cancel_order` RPC) and reloads the PostgREST schema cache (`NOTIFY pgrst, 'reload schema'`). |
 
-> **Tip (One-Click Dashboard Provisioning)**: For manual setup in the Supabase Web Dashboard SQL Editor, a concatenated master script is provided at [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql). Copy and paste this single file to provision the entire database in one click.
+> **Tip (One-Click Dashboard Provisioning)**: For manual setup in the Supabase Web Dashboard SQL Editor, a concatenated master script is provided at [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql). Copy and paste this single file to provision the entire schema in one step. Future schema changes must be added as new numbered migrations (`008_*.sql` onward) and concatenated into `master-schema.sql` via `node scripts/build-master-schema.mjs`.
 
 ## 10. Security Hardening & Isolation Architecture
 
@@ -384,11 +384,12 @@ The database schema is organized into **6 sequential, consolidated baseline migr
       - `claim_guest_orders(p_order_ids uuid[] DEFAULT NULL) RETURNS int`
     - **Grants**: `REVOKE ALL FROM PUBLIC, anon; GRANT EXECUTE TO authenticated, service_role;`
     - **Behavior**: Confirmed-email only. Strictly verifies `auth.users.email_confirmed_at IS NOT NULL` before querying or claiming guest orders with matching `guest_email`. Accounts without confirmed email addresses cannot list or link guest orders.
-- **Table Privilege Hardening & Column-Level Grants**:
+- **Table Privilege Hardening & Column-Level Grants (`006_storage.sql` & `007_table_grants.sql`)**:
   - `REVOKE UPDATE ON public.orders FROM anon, authenticated;`
   - `GRANT UPDATE (status) ON public.orders TO authenticated;` (Staff/admins can update order fulfillment status, but cannot alter totals, prices, items, user IDs, or delivery details).
   - `REVOKE ALL ON public.orders, public.order_items, public.order_status_history, public.profiles FROM anon;` (Disallows direct PostgREST querying or manipulation from anonymous callers).
   - `REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM anon, authenticated;` (Revokes dangerous DDL privileges).
+  - `007_table_grants.sql` explicitly sets table and sequence grants across all 16 public tables (`service_role` full access; public read on active catalog/storefront tables; authenticated CRUD on customer-owned tables) and executes `NOTIFY pgrst, 'reload schema'`.
 
 ## 11. Database Smoke Testing
 

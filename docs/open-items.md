@@ -11,51 +11,51 @@ All foundational architectural, operational, and policy decisions for the initia
 | Decision Area | Status | Final Resolution | Implemented In |
 |---|---|---|---|
 | **Delivery Fee Calculation** | ✅ Resolved | Zone-based flat rates: **৳70 inside Dhaka**, **৳120 outside Dhaka**. Store pickup is **৳0 (free)**. | `lib/config/delivery.ts`, `004_functions_and_triggers.sql` |
-| **Shipping Regions** | ✅ Resolved | Dhaka Metropolitan Area (`inside_dhaka`) and all other Bangladesh districts (`outside_dhaka`). | `checkout.tsx`, `orders` table |
-| **Payment Model** | ✅ Resolved | **Cash on Delivery (COD)** exclusively for v1. Customers pay courier upon parcel inspection. | `checkout` flow, PRD |
-| **Customer Cancellation Window** | ✅ Resolved | Customers can cancel strictly within **24 hours** of order placement and only while status is **`pending`**. Enforced by database RLS. | `005_row_level_security.sql`, `orders.ts` |
-| **Staff Access & Roles** | ✅ Resolved | Three-tier hierarchy (`customer`, `staff`, `admin`). Staff manage catalog and fulfillment; Admin manages staff accounts and audit logs. | `app_private` schema, `/admin/staff` |
-| **Image Storage Strategy** | ✅ Resolved | Single public Supabase storage bucket (`product-images`). File metadata listing restricted to authenticated staff/admins to prevent scraping. | `006_storage.sql` |
+| **Shipping Regions** | ✅ Resolved | Dhaka Metropolitan Area (`inside_dhaka`) and all other Bangladesh districts (`outside_dhaka`). | `components/storefront/checkout-form.tsx`, `orders` table |
+| **Payment Model** | ✅ Resolved | **Cash on Delivery (COD)** exclusively for v1. Customers pay courier upon parcel inspection. | `lib/actions/checkout.ts`, `place_order` RPC |
+| **Customer Cancellation Window** | ✅ Resolved | Customers can cancel strictly within **24 hours** of order placement and only while status is **`pending`**, enforced atomically via the `cancel_order` `SECURITY DEFINER` RPC (direct customer `UPDATE` blocked). | `004_functions_and_triggers.sql`, `lib/actions/customer-cancel-order.ts` |
+| **Staff Access & Roles** | ✅ Resolved | Three-tier hierarchy (`customer`, `staff`, `admin`). Staff manage catalog and fulfillment; Admin promotes/demotes staff accounts (recorded in `admin_audit_log`). | `app_private` schema, `/admin/staff` |
+| **Image Storage Strategy** | ✅ Resolved | Single public Supabase storage bucket (`product-images`, 5 MB limit). File metadata listing restricted to authenticated staff/admins to prevent scraping. | `006_storage.sql`, `lib/utils/admin-upload.ts` |
 | **Slug Generation** | ✅ Resolved | Automatic kebab-case slugification with server-side validation and database UNIQUE constraint. | `lib/validations/product.ts` |
-| **Storefront Visual Merchandising** | ✅ Resolved | Database-backed dynamic **Hero Carousel** and **7-slot Category Collage Grid** managed via `/admin/storefront`. | `components/admin/storefront-cms.tsx` |
-| **Customer Suggestions** | ✅ Resolved | Modal suggestion submission with silent honeypot anti-spam trap and Resend email delivery. | `lib/actions/suggestions.ts` |
-| **Rate Limiting Architecture** | ✅ Resolved | Serverless sliding-window rate limiting via **Upstash Redis** (`rl:auth`, `rl:order`, `rl:checkout`) with fail-open fault tolerance. | `lib/rate-limit.ts` |
-| **Observability Strategy** | ✅ Resolved | Zero-dependency `@vercel/analytics` for Core Web Vitals and Vercel edge runtime logging for errors. | `app/layout.tsx` |
-| **Database Migration Model** | ✅ Resolved | Consolidated from 19 iterative scripts into **6 clean baseline migrations** plus one-click master script. | `supabase/migrations/` |
+| **Storefront Visual Merchandising** | ✅ Resolved | Database-backed dynamic **Hero Carousel** and **7-slot Category Collage Grid** managed via `/admin/storefront`. | `hero-slides-manager.tsx`, `category-collage-manager.tsx` |
+| **Customer Suggestions** | ✅ Resolved | Storefront homepage Special Requests form with silent honeypot anti-spam trap and Resend email delivery. | `lib/actions/suggestions.ts` |
+| **Rate Limiting Architecture** | ✅ Resolved | Serverless sliding-window rate limiting via **Upstash Redis** (`rl:auth`, `rl:otp-verify`, `rl:otp-send`, `rl:order`, `rl:checkout`, `rl:search`) with fail-open fallback in non-prod environments. | `lib/supabase/rate-limit.ts` |
+| **Observability Strategy** | ✅ Resolved | Lazy-loaded `@vercel/analytics/react` (`AnalyticsIdle`) for Core Web Vitals and Vercel runtime logging for errors. | `app/layout.tsx`, `components/analytics-idle.tsx` |
+| **Database Migration Model** | ✅ Resolved | **6 immutable baseline migrations** (`001`–`006`) plus append-only post-launch migrations (`007+`, starting with `007_table_grants.sql`) and concatenated `master-schema.sql`. | `supabase/migrations/` |
 
 ---
 
-## 2. Deferred Refactors (Targeted for UI/UX Redesign)
+## 2. Refactors & Oversized Components
 
-The initial refactoring phases (Steps 1–6 and Step 9 of `docs/REFACTOR_PLAN.md`) successfully consolidated auth guards, base-URL resolution, address management, pure order access control (`resolveOrderAccess`), DTO redaction, and action modularization. The remaining refactor steps and UI components exceeding the 300-line guideline are intentionally deferred to be addressed concurrently with the upcoming UI/UX redesign:
+Early refactoring passes consolidated auth guards, base-URL resolution, address management, pure order access control (`resolveOrderAccess`), DTO redaction, action error sanitization, and admin components. Remaining storefront files exceeding the 300-line guideline are tracked for future cleanup alongside storefront UI updates:
 
-| Refactor Task | Component / File | Current Scope | Resolution Plan |
+| Task | Component / File | Current Scope | Plan |
 |---|---|---|---|
-| **Step 7: Admin Product Studio** | `components/admin/product-form.tsx` | ✅ Completed | Split into `product-studio-header.tsx`, `product-general-card.tsx`, `product-sidebar-cards.tsx`, and `variant-row.tsx` during the Admin Panel monochrome redesign. |
-| **Step 8: Admin Storefront** | `hero-slides-manager.tsx`, `category-collage-manager.tsx` | ✅ Completed | Extracted `hero-slide-card.tsx`, `hero-slide-create-form.tsx`, `collage-slot-card.tsx`, and `collage-available-grid.tsx` during the Admin Panel redesign. |
-| **Step 10: Product Detail UI** | `app/(storefront)/products/[slug]/product-client.tsx` | ~433 lines | Move to `components/storefront/product-detail-client.tsx` and modularize image gallery vs variant picker during storefront UI styling. |
-| **Step 11: Checkout Pipeline** | `components/storefront/checkout-form.tsx` | ~580 lines | Modularize into order summary, saved address selector, sticky mobile action dock, and form state manager alongside checkout UX enhancements. |
-| **Other UI files >300 lines** | Storefront / remaining UI modules | >300 lines | Admin `order-list.tsx`, `variant-table.tsx`, and `product-list.tsx` split during Admin Panel redesign; remaining storefront files tracked for storefront polish. |
+| **Admin Product Studio** | `components/admin/product-form.tsx` (326 lines) & `variant-table.tsx` (226 lines) | ✅ Split | Extracted `product-studio-header.tsx`, `product-general-card.tsx`, `product-sidebar-cards.tsx`, `variant-row.tsx`, and `product-row-controls.tsx` during the admin adaptive workspace redesign. |
+| **Admin Storefront CMS** | `hero-slides-manager.tsx` (281 lines) & `category-collage-manager.tsx` (253 lines) | ✅ Split | Extracted `hero-slide-card.tsx`, `hero-slide-create-form.tsx`, `collage-slot-card.tsx`, and `collage-available-grid.tsx`. |
+| **Product Detail UI** | `app/(storefront)/products/[slug]/product-client.tsx` | 470 lines | Move into `components/storefront/` and separate gallery/variant state helpers during future PDP polish. |
+| **Checkout Pipeline** | `components/storefront/checkout-form.tsx` | 738 lines | Modularize into order summary, saved address selector, sticky mobile action dock, and form state manager. |
+| **Other UI files >300 lines** | `components/storefront/product-card.tsx` (345 lines), `components/storefront/image-gallery.tsx` (329 lines), `components/admin/order-list.tsx` (318 lines) | >300 lines | Track for incremental extraction when touching those views. |
 
-- **Double Server-Rendering & Suspense Fallback Investigation**: Investigate whether dynamic page content is server-rendered twice (Suspense fallback + streamed boundary). Measure document size and hydration cost on a dynamic page before and after; revisit when doing the UI/UX redesign.
+- **Double Server-Rendering & Suspense Fallback Investigation**: Investigate whether dynamic page content is server-rendered twice (Suspense fallback + streamed boundary). Measure document size and hydration cost on a dynamic page before and after when revisiting storefront performance.
 
 ---
 
 ## 3. Accepted Risks & Operational Limits
 
-The following architectural and operational constraints have been reviewed and accepted for the v1.0 production launch:
+The following architectural and operational constraints have been reviewed and accepted for production:
 
 1. **Content Security Policy (CSP) uses `'unsafe-inline'` Scripts**:
-   - Next.js App Router inline bootstrap and hydration scripts currently require `'unsafe-inline'` in `script-src` and `style-src`. In production, `'unsafe-eval'` is strictly stripped from the CSP header, but dynamic per-request nonces have not yet been wired into the App Router middleware. A migration to strict cryptographic nonces (`'nonce-...'`) is slated for post-launch.
+   - Next.js App Router inline bootstrap and hydration scripts currently require `'unsafe-inline'` in `script-src` and `style-src`. In production, `'unsafe-eval'` is strictly stripped from the CSP header, but dynamic per-request nonces have not yet been wired into `lib/supabase/middleware.ts`. A migration to strict cryptographic nonces (`'nonce-...'`) is slated for post-launch.
 2. **Per-IP Rate Limits on Shared Mobile Networks (CGNAT)**:
    - In Bangladesh, major telecom operators (Grameenphone, Banglalink, Robi) route substantial mobile subscriber traffic through Carrier-Grade NAT (CGNAT), where thousands of cellular devices share identical public IPv4 gateway addresses.
-   - Sliding-window per-IP limits (`rl:auth`: 5 req/min, `rl:order`: 5 orders/10 min, `rl:checkout`: 15 attempts/min) could theoretically throttle distinct mobile shoppers during concurrent sales surges. Rate limits are monitored via Upstash console and can be adjusted if false-positive throttles occur.
-3. **Fail-Open Rate Limiting Policy**:
-   - If Upstash Redis is unreachable, times out, or experiences service disruption, rate-limiting middleware and server actions fail open (logging a warning and permitting requests to continue). This decision prioritizes store revenue and genuine customer checkouts over strict threat blocking during Redis infrastructure incidents.
+   - Sliding-window per-IP limits (`rl:auth`: 20 req/60s, `rl:order`: 5 req/60s, `rl:checkout`: 5 attempts/60s, `rl:search`: 30 req/60s; OTP verification/sending `rl:otp-verify` & `rl:otp-send` are scoped 5 attempts/15 min per SHA-256 hashed email rather than IP) could theoretically throttle distinct mobile shoppers on the IP-scoped limiters during traffic spikes. Limits are monitored via Upstash console and tuned in `lib/supabase/rate-limit.ts` if needed.
+3. **Fail-Open Rate Limiting Policy (Non-Prod / Transient Errors)**:
+   - If Upstash Redis is unreachable or times out at runtime, rate-limiting middleware and server actions fail open (logging a warning and permitting requests to continue) so genuine checkouts and logins are not dropped during Redis incidents. In production startup without Upstash credentials configured, `rate-limit.ts` fails fast.
 4. **Build-Time Dev-Only Advisories**:
    - `npm audit` reports build-time advisories residing in transitive dependencies of `eslint-config-next` and related developer tooling. Because these dependencies execute strictly at build/test time on trusted developer machines or Vercel build runners and are never shipped in the runtime JavaScript bundle, they represent zero runtime risk to production users.
-5. **Next.js 16 `partialPrefetching` Configuration Decision**:
-   - Next.js 16 emits a build warning when `cacheComponents: true` is configured without an explicit `partialPrefetching` boolean setting. The project intentionally leaves `partialPrefetching` unconfigured at launch, as Cache Components and Partial Prerendering (PPR) conventions are under active upstream development. Explicitly opting into or out of partial prefetching will occur when Next.js 16 formalizes the option in a subsequent release.
+5. **Next.js 16 `partialPrefetching` Configuration**:
+   - `next.config.ts` enables `cacheComponents: true` alongside `experimental.partialPrefetching: true`. Cache Components and Partial Prerendering behavior should be reviewed cleanly during Next.js minor/major upgrades.
 
 ---
 

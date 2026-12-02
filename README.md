@@ -20,12 +20,10 @@ For setup instructions, technical architecture, database schemas, and operationa
 
 | Document | Purpose |
 |---|---|
-| **[System Architecture](./docs/architecture.md)** | System design, route structure, authentication flows, rate limiting, and component layers |
-| **[Database Schema & Migrations](./docs/database.md)** | Consolidated 6-file migration structure, master script, table relationships, and RLS policies |
-| **[Setup & Deployment Guide](./docs/deployment.md)** | Local environment setup, Supabase configuration, Upstash Redis, and Vercel production deployment |
-| **[Launch Readiness Checklist](./docs/LAUNCH_CHECKLIST.md)** | Production launch readiness, Supabase Auth email templates, and security verification |
+| **[System Architecture](./docs/architecture.md)** | System design, route structure, Email OTP auth flows, rate limiting, and directory layout |
+| **[Database Schema & Migrations](./docs/database.md)** | Schema (`001–006` baseline + `007+` append-only migrations), master script, tables, RPCs, and RLS policies |
+| **[Setup & Deployment Guide](./docs/deployment.md)** | Local setup, Supabase Auth (Email OTP/SMTP), Upstash Redis, Vercel env vars, and release smoke tests |
 | **[Store Owner Guide & Runbook](./docs/admin-guide.md)** | Step-by-step operations manual for staff, visual CMS controls, and incident runbooks |
-| **[Testing & QA](./docs/testing.md)** | Vitest unit test suite and Playwright end-to-end regression testing runbook |
+| **[Testing & QA](./docs/testing.md)** | 47 Vitest unit test suites and 19 Playwright E2E regression tests (9 specs) |
 | **[Demo Catalog Guide](./docs/demo-catalog.md)** | Demo catalog structure, placeholder generator, and staging seed procedures |
-| **[UI/UX Redesign](./docs/redesign.md)** | Active design tokens, responsive layout specifications, and component modernization log |
-| **[Decision Log & Open Items](./docs/open-items.md)** | Record of resolved architectural decisions and deferred component refactors |
+| **[Decision Log & Open Items](./docs/open-items.md)** | Resolved architectural decisions, remaining refactors, accepted risks, and v1.1+ roadmap |

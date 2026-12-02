@@ -52,7 +52,7 @@ Bashtoli: e-commerce site for a local stationery shop. Live in production: real 
 - `supabase/seed/`: `demo-catalog.json` (version 4; staging 50-product realistic demo catalog).
 - `scripts/`: `import-demo-catalog.ts` (`seed:demo`; dry run default, requires `--apply` and `--confirm-host`), `seed-db.ts`, `_guard.ts` (`assertScriptTarget`).
 - `supabase/tests/place_order_smoke.sql`: transactional SQL smoke test for `place_order` (staging only).
-- `docs/`: `architecture.md`, `database.md`, `open-items.md`, `LAUNCH_CHECKLIST.md`, `demo-catalog.md`, `redesign.md` (create when the redesign starts). `docs/audit/` is gitignored working material. Update docs when behavior changes.
+- `docs/`: `architecture.md`, `database.md`, `deployment.md`, `admin-guide.md`, `testing.md`, `demo-catalog.md`, `open-items.md`. `docs/audit/` is gitignored working material. Update docs when behavior changes.
 
 ## Supabase Client Rules
 - `createClient()` (user session, RLS applies): default for everything.
@@ -96,12 +96,12 @@ Bashtoli: e-commerce site for a local stationery shop. Live in production: real 
 Presentation changes only. A redesign must never alter a behavior contract or weaken a security rule.
 - **Invariants to preserve:** `resolveOrderAccess` and the redacted DTO on the order page; `requireUser()` on every account page; server-side pricing and the checkout idempotency key; `useHydrated()` for any client-only state; wishlist and cart controls staying disabled until the auth-aware shell has mounted (`pending` mode in the Suspense fallback); input validation and rate limiting.
 - **Process:** one page or flow per change, on a branch, reviewed on a Preview deployment. Update E2E specs and unit tests in the same change. Separate commits for restyling and for logic moves.
-- **Deferred refactors:** the oversized components listed in `docs/open-items.md` (product-form, hero-slides-manager, category-collage-manager, product-client, checkout-form, order-list, variant-table, product-card) are split during the redesign of the page that owns them, never as a separate pre-redesign cleanup.
+- **Deferred refactors:** the remaining oversized storefront components listed in `docs/open-items.md` (product-client, checkout-form, product-card, image-gallery, order-list) are split during the redesign of the page that owns them, never as a separate pre-redesign cleanup.
 - **Design tokens:** use the existing Tailwind theme tokens (forest, gold, cream, etc.). Add new tokens to the theme; no inline hex values or arbitrary values.
 - **Accessibility baseline:** semantic headings, labelled controls, visible focus, full keyboard operation, AA contrast, touch targets of at least 44px, and verification at a 360px-wide viewport. Rebuild modals and drawers on native `<dialog>` with `showModal()` for focus trapping.
 - **Images and motion:** `next/image` with `sizes` always set; `priority` only on the single LCP image per page; animations respect `prefers-reduced-motion`; no new visual-effect libraries without justification.
 - **Copy:** do not change legal text (privacy, terms) or business facts (address, hours, phone, WhatsApp) without the owner's confirmation. Changing a heading or button name means updating the E2E specs that match it.
-- Record decisions and progress in `docs/redesign.md`.
+- Record decisions and progress in `docs/open-items.md`.
 
 ## Code Conventions
 - No `any`, `@ts-ignore`, or `@ts-nocheck`. Regenerate `database.types.ts` instead of casting RPC calls.

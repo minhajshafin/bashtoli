@@ -44,10 +44,10 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 |---|---|---|
 | **Presentation (Pages & Layouts)** | Next.js Server & Client Components | Renders responsive storefront, category grids, dynamic hero carousel, cart drawers, and administrative management dashboards. |
 | **Mutation & Business Logic** | Next.js Server Actions | Encapsulates all state mutations (order creation, catalog editing, customer profile updates) backed by strict Zod schema validation. |
-| **Route Protection & Security** | Next.js Middleware | Intercepts requests to enforce session validity, inspect customer roles, and guard `/admin/*` routes from unauthorized access. |
-| **Distributed Rate Limiting** | Upstash Redis (`@upstash/ratelimit`) | Enforces sliding-window request limits on authentication (`rl:auth`), order placement (`rl:order`), and checkout validation (`rl:checkout`). Operates with fail-open fault tolerance. |
+| **Route Protection & Security** | Next.js Proxy (`proxy.ts`) | Intercepts requests to enforce session validity, set security headers, inspect customer roles, and guard `/admin/*` routes from unauthorized access. |
+| **Distributed Rate Limiting** | Upstash Redis (`@upstash/ratelimit`) | Enforces sliding-window limits on auth mutations (`rl:auth`), OTP send/verify (`rl:otp-send`, `rl:otp-verify`), guest order lookup (`rl:order`), checkout (`rl:checkout`), and product search (`rl:search`) with fail-open fallback. |
 | **Data & Storage Access** | Supabase JavaScript SDK | Interacts with Supabase Auth, PostgreSQL tables, and the `product-images` storage bucket using cookie-based authentication headers. |
-| **Database Security & Procedures** | PostgreSQL (Supabase) | Authoritative security via Row-Level Security (RLS), isolated `app_private` role helpers, and atomic transactional RPCs (`place_order`, `increment_stock`, `claim_guest_orders`). |
+| **Database Security & Procedures** | PostgreSQL (Supabase) | Authoritative security via Row-Level Security (RLS), isolated `app_private` role helpers, and atomic transactional RPCs (`place_order`, `cancel_order`, `increment_stock`, `claim_guest_orders`). |
 
 ---
 
@@ -60,7 +60,7 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 | `/` | Public | Homepage with dynamic hero carousel, 7-slot category collage, and featured items |
 | `/products` | Public | Catalog browsing with category filtering, search, and sorting |
 | `/products/[slug]` | Public | Product detail page (PDP) with multi-variant selectors, gallery, and stock indicator |
-| `/bag` / `/cart` | Public | Shopping bag overview with quantity modification and checkout launch |
+| `/bag` (`/cart` redirects to `/bag`) | Public | Shopping bag overview with quantity modification and checkout launch |
 | `/checkout` | Public | Cash-on-Delivery (COD) checkout form (pre-filled for authenticated customers) |
 | `/order/[orderNumber]` | Public | Order confirmation page with human-readable order number and WhatsApp deep link |
 | `/order/lookup` | Public | Self-service guest order status lookup (Order Number + Phone Number) |
@@ -68,9 +68,10 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 | `/account/orders` | Authenticated | Order history and real-time unclaimed guest order detection / linking prompt |
 | `/account/addresses` | Authenticated | Saved shipping address management |
 | `/account/wishlist` | Authenticated | Saved customer wishlist items (persisted across devices) |
-| `/account/profile` | Authenticated | Personal details, phone verification, and password change |
-| `/login`, `/signup` | Public | Customer authentication forms |
-| `/privacy`, `/terms` | Public | Store policies and customer terms |
+| `/account/profile` | Authenticated | Personal details and password change |
+| `/login`, `/signup`, `/forgot-password`, `/reset-password` | Public | Customer login, OTP signup verification, and 3-step OTP password recovery |
+| `/about`, `/privacy`, `/terms` | Public | Store overview, privacy policy, and customer terms |
+| `/api/search`, `/api/auth/callback` | Public | Rate-limited catalog search API and legacy/PKCE auth callback bridge |
 
 ### Admin Dashboard (Protected: `staff` or `admin` role)
 
@@ -84,14 +85,17 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 | `/admin/products/[id]` | Staff, Admin | Product, image gallery, and SKU variant inventory editing |
 | `/admin/categories` | Staff, Admin | Category creation, slug assignment, and display ordering |
 | `/admin/storefront` | Staff, Admin | Visual merchandising: Hero carousel management and 7-slot category collage grid |
-| `/admin/staff` | Admin only | Staff account invitations, role toggles, and immutable audit trail inspection |
+| `/admin/staff` | Admin only | Promote existing signed-up users to `staff` or demote `staff` to `customer` (recorded in `admin_audit_log`) |
 
 ---
 
 ## 4. Authentication & Authorization
 
-### Auth Provider
+### Auth Provider & Email OTP Flows
 Supabase Auth manages user credentials in `auth.users`. An automatic database trigger (`trg_on_auth_user_created`) provisions a matching record in `public.profiles` with `role = 'customer'`.
+
+- **Signup Confirmation**: `signupAction` registers the user and sends a 6-digit Email OTP (`verifySignupOtpAction` verifies `type: 'email'` and signs the user in automatically; `resendSignupOtpAction` resends the code).
+- **Password Recovery**: 3-step Email OTP flow via `/forgot-password` (`forgotPasswordAction` -> `verifyRecoveryOtpAction` with `type: 'recovery'` -> `resetPasswordAction` on `/reset-password`). `/api/auth/callback` remains available as a PKCE/hash fallback.
 
 ### Role Hierarchy
 - **`customer`**: Can browse, order, save addresses, maintain a persistent wishlist, and view personal order history.
@@ -165,8 +169,8 @@ place_order(
 5. Record Insertion:
    - Generates unguessable 64-character orders.access_token for private guest order tracking.
    - Creates orders row with idempotency_key, order_items snapshot, and order_status_history entry.
-6. Email Notification (Fire-and-Forget):
-   - Dispatches confirmation email to customer (if email provided) and admin notification via Resend.
+**Server Action Post-Commit (in `submitCheckout`):**
+- Revalidates catalog/order paths and tags, then awaits `sendOrderEmails` (inside a non-blocking `try/catch` so email failures never break checkout).
 ```
 
 ---
@@ -198,23 +202,26 @@ cancelled       cancelled
 
 ## 8. Distributed Rate Limiting
 
-Rate limiting is orchestrated via `@upstash/ratelimit` on server action invocations:
+Rate limiting is orchestrated via `@upstash/ratelimit` across `proxy.ts` (`lib/supabase/middleware.ts`), Server Actions, and API routes using `lib/supabase/rate-limit.ts`:
 
 | Rate Limiter | Scope | Limit | Window | Action on Limit Exceeded |
 |---|---|---|---|---|
-| `authLimiter` | `rl:auth:<ip>` | 5 requests | 60 seconds | Blocks brute-force login/signup with user-friendly retry message |
-| `orderLimiter` | `rl:order:<ip>` | 5 orders | 10 minutes | Blocks automated checkout spam |
-| `checkoutLimiter` | `rl:checkout:<ip>` | 15 attempts | 60 seconds | Protects order validation and pricing calculations |
+| `authLimiter` | `rl:auth:<ip>` | 20 requests | 60 seconds | Auth page mutations (`POST` to `/login`, `/signup`, `/forgot-password`, `/reset-password`) return HTTP 429 + `Retry-After` |
+| `otpVerifyLimiter` | `rl:otp-verify:<sha256(email)>` | 5 attempts | 15 minutes | Blocks repeated signup or recovery OTP verification attempts with retry message |
+| `otpSendLimiter` | `rl:otp-send:<sha256(email)>` | 5 sends | 15 minutes | Blocks excessive OTP send/resend requests per email |
+| `orderLookupLimiter` | `rl:order:<ip>` | 5 requests | 60 seconds | Protects `/order*` middleware routes (HTTP 429) and `lookupOrder` Server Action |
+| `checkoutLimiter` | `rl:checkout:<ip>` | 5 attempts | 60 seconds | Protects `submitCheckout` validation and `place_order` RPC calls |
+| `searchLimiter` | `rl:search:<ip>` | 30 requests | 60 seconds | Protects `GET /api/search` (returns HTTP 429 + `Retry-After`) |
 
-**Fail-Open Guarantee**: If the Redis cluster is unreachable or unconfigured, rate limiters gracefully log a warning and allow legitimate customer traffic to proceed uninterrupted.
+**Fail-Open Guarantee**: If Upstash Redis is unreachable or unconfigured in non-production environments, rate limiters gracefully log a warning and allow legitimate customer traffic to proceed uninterrupted. In production runtime, missing Upstash credentials throw at startup/invocation.
 
 ---
 
 ## 9. Observability & Logging
 
-- **Vercel Analytics**: Client-side Web Vitals (LCP, INP, CLS) and page view analytics without tracking cookies or GDPR banners.
-- **Runtime Logging**: Structured Next.js server logs for order placement, Resend email status, and background tasks.
-- **Playwright Regression Suite**: 8 automated end-to-end tests validating guest checkout, admin fulfillment, guest claiming, suggestions, and visual CMS.
+- **Vercel Analytics**: Lazy-loaded client-side Web Vitals (LCP, INP, CLS) and page view analytics via `AnalyticsIdle` (`@vercel/analytics/react`) without tracking cookies.
+- **Runtime Logging**: Structured Next.js server logs for order placement, Resend email dispatch, and sanitized Server Action errors.
+- **Automated Test Suite**: 19 Playwright end-to-end tests across 9 spec files validating checkout, order token caching, OTP auth/recovery, guest claiming, admin fulfillment, visual CMS, keyboard drawer navigation, wishlist sync, and suggestions, alongside 47 Vitest unit test suites.
 
 ---
 
@@ -223,27 +230,30 @@ Rate limiting is orchestrated via `@upstash/ratelimit` on server action invocati
 ```
 bashtoli/
 ├── app/                        # Next.js App Router routes & layouts
-│   ├── (storefront)/           # Public storefront pages
-│   ├── account/                # Customer account pages
+│   ├── (auth)/                 # Auth routes (/login, /signup, /forgot-password, /reset-password)
+│   ├── (storefront)/           # Public storefront & authenticated /account/* routes
 │   ├── admin/                  # Protected administrative dashboard
-│   ├── api/                    # System route handlers
+│   ├── api/                    # Route handlers (/api/search, /api/auth/callback)
 │   └── layout.tsx              # Root HTML layout & fonts
 ├── components/                 # React UI components
 │   ├── admin/                  # Admin-specific management controls
 │   ├── storefront/             # Storefront header, footer, carousel, collage, skeletons, profile
 │   └── ui/                     # Reusable design system primitives
 ├── lib/                        # Shared utility libraries
-│   ├── actions/                # Next.js Server Actions (mutations: admin-guard, cart-merge, variants-bulk, products)
+│   ├── actions/                # Next.js Server Actions (mutations: admin-guard, auth, checkout, etc.)
+│   ├── cart/                   # Cart context & localStorage persistence
 │   ├── config/                 # Delivery fees & application constants
+│   ├── constants/              # Shared domain constants (hero slides)
 │   ├── email/                  # Resend templates and mail dispatchers
 │   ├── env.ts                  # Boot-time validated environment variables
 │   ├── hooks/                  # Custom React hooks (useHydrated)
 │   ├── order/                  # Order access control & DTOs (resolveOrderAccess)
 │   ├── queries/                # Database query helpers (cart, catalog, orders)
-│   ├── rate-limit.ts           # Upstash Redis rate limiting cluster
-│   ├── supabase/               # Client, server, admin, require-user, and middleware instances
+│   ├── supabase/               # Client, server, admin, proxy middleware, rate-limit, types
 │   ├── utils/                  # Utility helpers (url, safe-redirect, action-error, order-token)
-│   └── validations/            # Zod validation schemas
+│   ├── validations/            # Zod validation schemas
+│   └── wishlist/               # Wishlist state & optimistic context
+├── proxy.ts                    # Next.js 16 edge proxy entry point (delegates to adminGuard)
 ├── supabase/                   # Database configuration
 │   ├── migrations/             # Numbered production SQL migrations (001–007+)
 │   ├── scripts/                # Master schema, test seed, and admin bootstrap scripts

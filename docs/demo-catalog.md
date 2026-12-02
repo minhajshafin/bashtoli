@@ -38,16 +38,16 @@ All placeholder images are rendered offline and deterministically using `sharp` 
 
 ### Display Locations & Dimensions
 - **Product Images:**
-  - Card Aspect Ratio: `3:4` (`aspect-[3/4]` in `components/storefront/product-card.tsx#L134`)
-  - Gallery Aspect Ratio: `4:3` on mobile / `1:1` square on desktop (`components/storefront/image-gallery.tsx#L93,L132`)
-  - Chosen Dimensions: **600 x 800 px** (3:4 WebP, ~8–15 KB per file, well below 300 KB limit).
+  - Card Aspect Ratio: `4:5` (`aspect-[4/5]` in [`components/storefront/product-card.tsx`](../components/storefront/product-card.tsx#L152))
+  - Gallery Aspect Ratio: `4:3` on mobile / `1:1` square on desktop ([`components/storefront/image-gallery.tsx`](../components/storefront/image-gallery.tsx#L93))
+  - Chosen Dimensions: **600 × 800 px** WebP (~8–15 KB per file, well below the 5 MB bucket limit).
   - Secondary Images (`image_slots: 2` or `3`): Provide distinct perspective callouts (e.g. "Page Spread", "Stitching Detail").
 - **Category Tiles:**
-  - Grid Display: Masonry tiles in `components/storefront/category-grid.tsx#L176-L215`
-  - Chosen Dimensions: **800 x 600 px** (4:3 WebP, ~6–12 KB).
+  - Grid Display: Bento grid tiles in [`components/storefront/category-grid.tsx`](../components/storefront/category-grid.tsx)
+  - Chosen Dimensions: **800 × 600 px** (4:3 WebP, ~6–12 KB).
 - **Hero Slides:**
-  - Display: `aspect-[16/10] sm:aspect-[4/5]` in `components/storefront/hero.tsx#L35`
-  - Chosen Dimensions: **800 x 1000 px** (4:5 WebP, ~10–18 KB).
+  - Display: `aspect-[4/5]` in [`components/storefront/hero.tsx`](../components/storefront/hero.tsx#L36)
+  - Chosen Dimensions: **800 × 1000 px** (4:5 WebP, ~10–18 KB).
 
 ### Design Tokens & Typography
 - **Palette Tokens:** `forest` (`#1e3d2c`), `gold` (`#c4a265`), `cream` (`#f6f0e4`), `terracotta` (`#8f3621`), `ink` (`#102218`), `moss` (`#386b4f`), `ocean` (`#3b7097`), `slate` (`#5c6460`).

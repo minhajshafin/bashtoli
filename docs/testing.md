@@ -8,12 +8,28 @@
 | Staging | Pre-production validation | Recommended before launch |
 | Production | Live site | Vercel deployment |
 
+## Unit Testing (Vitest)
+
+Unit tests live under `tests/unit/` (47 test suites) and cover validation schemas, rate limiters, URL/redirect safety helpers, delivery fee math, order access policies, auth actions, cart/wishlist state, and UI components.
+
+```bash
+# Run all unit tests once
+npm test
+
+# Watch mode during local development
+npm run test:watch
+
+# Generate code coverage report
+npm run test:coverage
+```
+
 ## E2E Testing (Playwright)
 
-Bashtoli features a comprehensive automated end-to-end regression test suite powered by [Playwright](https://playwright.dev). The suite validates all critical customer shopping journeys, account synchronization workflows, customer item suggestion pipelines, and admin operational controls against a real Next.js application server and Supabase database.
+Bashtoli features a 19-test Playwright regression suite across 9 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
+- **Global Setup (`tests/e2e/global-setup.ts`)**: Prunes stale `e2e-claim` / `e2e-admin` test accounts before starting the run.
 - **Test Helpers (`tests/e2e/test-helpers.ts`)**:
   - Automatically loads `.env.local` credentials and creates administrative Supabase clients (`getAdminClient()`).
   - Idempotently seeds an active test category, product (`E2E Test Bamboo Product`), variant, and high stock quantity via `ensureTestCatalog()`.
@@ -25,12 +41,15 @@ Bashtoli features a comprehensive automated end-to-end regression test suite pow
 
 | Test Spec | Journey Covered | Key Verifications |
 |---|---|---|
-| `tests/e2e/checkout.spec.ts` | **Guest Checkout Happy Path** | PDP browsing, add-to-bag, delivery zone selection, cash-on-delivery order placement, and redirection to order confirmation page (`/order/ORD-...`). |
-| `tests/e2e/admin-orders.spec.ts` | **Admin Order Fulfillment** | Admin authentication, `/admin/orders` table lookup, order status transitions (`pending` → `processing`), and order history tracking. |
-| `tests/e2e/guest-order-claim.spec.ts` | **Guest Order Claiming & Account Sync** | Places a guest order with matching phone/email, logs into newly registered customer account, detects `ClaimOrdersPrompt` banner, and atomically claims orders via `claim_guest_orders` RPC. |
+| `tests/e2e/checkout.spec.ts` | **Guest Checkout & Order Verification Gate** | PDP browsing, add-to-bag, delivery zone selection, COD placement, `?token=` full receipt view, and phone verification gate / `/order/lookup`. |
+| `tests/e2e/order-token-caching.spec.ts` | **Order Token & Cache Isolation** | Ensures HTML responses without valid tokens never contain customer PII and consecutive requests with different tokens are never cached. |
+| `tests/e2e/auth-otp.spec.ts` | **Email OTP Auth & Recovery** | 360px mobile viewport layout check, unconfirmed signup verification via OTP code, and 3-step forgot-password recovery flow. |
+| `tests/e2e/admin-orders.spec.ts` | **Admin Order Fulfillment** | Admin authentication, `/admin/orders` table lookup, order status transitions (`pending` → `confirmed`), and order history tracking. |
+| `tests/e2e/guest-order-claim.spec.ts` | **Guest Order Claiming & Account Sync** | Places a guest order with matching phone/email, logs into customer account, detects `ClaimOrdersPrompt` banner, and atomically claims orders via `claim_guest_orders` RPC. |
 | `tests/e2e/account-wishlist.spec.ts` | **Wishlist Persistence & Sync** | **Guest:** Optimistic heart button toggle on product cards backed by `localStorage`.<br>**Customer:** Real-time database synchronization to Supabase and listing verification on `/account/wishlist`. |
 | `tests/e2e/admin-storefront.spec.ts` | **Storefront CMS & Customization** | Admin customization of Hero Slide badge text in `/admin/storefront` and verification that updates reflect live on the homepage (`/`). |
-| `tests/e2e/suggestions.spec.ts` | **Customer Suggestions & Bot Defense** | **Valid:** Customer submits product suggestion modal, displays success confirmation, and triggers email notifications.<br>**Honeypot:** Hidden anti-spam trap triggers silent acknowledgment without database spam or notifications. |
+| `tests/e2e/cart-drawer-keyboard.spec.ts` | **Cart Drawer Accessibility** | Opens drawer via keyboard, traps focus inside dialog, dismisses with `Escape`, and returns focus to trigger button. |
+| `tests/e2e/suggestions.spec.ts` | **Customer Suggestions & Bot Defense** | **Valid:** Submits suggestion form and displays confirmation.<br>**Honeypot:** Hidden anti-spam trap triggers silent acknowledgment without sending email. |
 
 ### Running E2E Tests
 
@@ -46,10 +65,13 @@ npx playwright test --headed
 
 # Run a specific test suite
 npx playwright test tests/e2e/checkout.spec.ts
+npx playwright test tests/e2e/auth-otp.spec.ts
+npx playwright test tests/e2e/order-token-caching.spec.ts
 npx playwright test tests/e2e/admin-orders.spec.ts
 npx playwright test tests/e2e/guest-order-claim.spec.ts
 npx playwright test tests/e2e/account-wishlist.spec.ts
 npx playwright test tests/e2e/admin-storefront.spec.ts
+npx playwright test tests/e2e/cart-drawer-keyboard.spec.ts
 npx playwright test tests/e2e/suggestions.spec.ts
 
 # View HTML test execution and failure report
@@ -62,11 +84,11 @@ npx playwright show-report
 - **Database Authentication & RLS:** Test helpers leverage `getAdminClient()` using `SUPABASE_SECRET_KEY` to bypass schema caching anomalies during automated tests while standard Server Actions run against customer sessions.
 - **Accidental Production Safety Guard (`E2E_SUPABASE_URL`):** `getAdminClient()` in `tests/e2e/test-helpers.ts` strictly validates that `process.env.E2E_SUPABASE_URL` is set and exactly equals `process.env.NEXT_PUBLIC_SUPABASE_URL`. This safeguard prevents accidental test fixture execution or database seeding against an unintended or production database instance. Both variables must match in `.env.local` for E2E tests to run.
 - **Standalone Database Script Safety Guard (`SCRIPT_TARGET_URL`):** Standalone database scripts (`scripts/seed-db.ts`, `scripts/import-demo-catalog.ts`, `scripts/test-rpc.ts`) enforce a shared safety guard (`scripts/_guard.ts`) via `assertScriptTarget()`. Execution is refused unless `process.env.SCRIPT_TARGET_URL` is explicitly set and matches `process.env.NEXT_PUBLIC_SUPABASE_URL`. Before proceeding with any database mutation or call, the guard prints the target project hostname (never credentials or keys). In addition, `scripts/import-demo-catalog.ts` defaults to dry run, refuses execution in `production`, and requires `--apply --confirm-host=<hostname>` to execute writes.
-- **Port Conflicts:** The Playwright configuration automatically starts a dev server on port 3000 via `webServer: { command: 'next dev', url: 'http://localhost:3000', reuseExistingServer: !process.env.CI }`. Ensure port 3000 is available or already running the current commit.
+- **Port Conflicts:** The Playwright configuration automatically starts a dev server on port 3000 via `webServer: { command: 'npm run dev', url: 'http://localhost:3000', reuseExistingServer: !process.env.CI }`. Ensure port 3000 is available or already running the current commit.
 
 ## Observability & Error Monitoring
 
-- **Vercel Web Analytics & Speed Insights:** Enabled across all storefront routes (`@vercel/analytics`).
+- **Vercel Web Analytics:** Enabled across all routes via `AnalyticsIdle` (`@vercel/analytics/react`).
 - Observability and operational health are tracked directly through the Vercel dashboard and server-side console diagnostics.
 
 ## Email in Development
@@ -76,9 +98,9 @@ npx playwright show-report
 | Resend test mode | Sends to verified addresses only |
 | Mail catcher | Local SMTP capture (e.g. Mailpit) |
 
-Use test mode during Phases 4–7; switch to production Resend key at launch.
+Use Resend test mode or a local mail catcher in development/staging; switch to a verified domain and production Resend API key in production.
 
-## Manual Testing Checklist (Pre-Launch)
+## Manual Verification Checklist (Release QA)
 
 ### Storefront
 
@@ -89,11 +111,12 @@ Use test mode during Phases 4–7; switch to production Resend key at launch.
 - [ ] Order confirmation shows correct order number
 - [ ] Guest order lookup works (order number + phone)
 - [ ] WhatsApp link on confirmation page works
-- [ ] Mobile responsive on common screen sizes
+- [ ] Mobile responsive on 360px+ viewports
 
 ### Customer Accounts
 
-- [ ] Sign up / log in / log out
+- [ ] Sign up + Email OTP verification / log in / log out
+- [ ] Forgot-password 3-step Email OTP recovery (`/forgot-password` -> OTP -> `/reset-password`)
 - [ ] Cart merges on login (higher qty wins)
 - [ ] Saved addresses pre-fill checkout
 - [ ] Wishlist add/remove

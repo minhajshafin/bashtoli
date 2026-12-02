@@ -25,9 +25,9 @@ Welcome to the **Bashtoli Operations Manual**. This comprehensive guide provides
 
 The administrative panel is located at:
 ```
-https://bashtoli.com/admin
+https://bashtoli.vercel.app/admin
 ```
-*(or your local development URL: `http://localhost:3000/admin`)*
+*(or your custom domain `/admin` once configured; local development: `http://localhost:3000/admin`)*
 
 ### Role Differences
 
@@ -40,8 +40,8 @@ https://bashtoli.com/admin
 | Fulfill Orders & Update Statuses (`pending` → `delivered`) | ✅ | ✅ |
 | Cancel Orders & Trigger Automated Restocking | ✅ | ✅ |
 | Customize Homepage Hero Carousel & Category Collage | ✅ | ✅ |
-| Invite New Staff Members & Change User Roles | ❌ | ✅ |
-| Inspect Administrative Role Audit Log | ❌ | ✅ |
+| Promote Existing Users to Staff & Demote Staff | ❌ | ✅ |
+| Inspect Role Audit Log (`admin_audit_log` in Supabase) | ❌ | ✅ |
 
 ### Initial Admin Setup (Bootstrap)
 The very first admin account is provisioned via the Supabase SQL Editor:
@@ -58,7 +58,7 @@ When you log in to `/admin`, the main dashboard displays critical real-time oper
 - **Today's Orders**: Total number of orders placed in the current 24-hour cycle.
 - **Pending Queue**: Highlighted badge showing orders awaiting staff phone confirmation or preparation.
 - **Revenue Snapshot**: Total gross sales for today's orders (COD value).
-- **Low-Stock Alert**: Urgent indicator listing any product variant with **fewer than 5 units remaining**. Clicking this jumps directly to the product inventory editor.
+- **Low-Stock Alert**: Urgent indicator listing any product variant at or below the configurable low-stock threshold (default: **5 units**). Clicking this jumps directly to the product inventory editor.
 
 ---
 
@@ -73,11 +73,11 @@ Navigate to **Admin → Products** (`/admin/products`) to view your catalog.
    - **Category**: Select the parent category from the dropdown.
    - **Base Price**: Reference retail price in Bangladeshi Taka (BDT).
    - **Description**: Rich details on materials, artisan origin, dimensions, and care instructions.
-   - **Visibility**: Leave as **Draft** while preparing details, or toggle to **Active** to publish immediately to the live storefront.
+   - **Visibility**: Leave **Published** off (draft) while preparing details, or toggle **Published** on to make it visible on the storefront immediately.
 
 2. **Uploading Product Images**:
-   - Recommended dimensions: **1200 × 1200 px** (1:1 square ratio).
-   - File formats accepted: **JPEG, PNG, WebP** (max **2 MB** per file).
+   - Recommended dimensions: square or **4:5 portrait** (`600 × 800 px` or larger high-resolution asset).
+   - File formats accepted: **JPEG, PNG, WebP** (max **5 MB** per file).
    - Drag and drop to reorder images. The **first image** serves as the primary storefront thumbnail.
 
 3. **Defining Options & Variants**:
@@ -90,7 +90,7 @@ Navigate to **Admin → Products** (`/admin/products`) to view your catalog.
      - Set the absolute **Price** (variants can have different prices).
      - Enter the current **Stock Quantity**.
 
-4. **Saving**: Click **Publish Product**.
+4. **Saving**: Click **Create Product** (when creating) or **Save Changes** (when editing) in the sticky header.
 
 ### Deactivating or Deleting a Product
 - **Deactivate (Recommended)**: Toggle `Active = false`. The product is immediately hidden from the storefront, cannot be purchased, but all historical order records remain intact.
@@ -106,9 +106,9 @@ Navigate to **Admin → Orders** (`/admin/orders`) to manage customer orders.
 
 ```
 [ pending ] ──► [ confirmed ] ──► [ shipped ] ──► [ out_for_delivery ] ──► [ delivered ]
-     │                 │
-     ▼                 ▼
-[ cancelled ]     [ cancelled ]  (Automatically restores stock to inventory)
+     │                 │                │
+     ▼                 ▼                ▼
+[ cancelled ]     [ cancelled ]    [ cancelled ]  (Automatically restores stock)
 ```
 
 1. **`pending` (Order Placed)**:
@@ -116,13 +116,15 @@ Navigate to **Admin → Orders** (`/admin/orders`) to manage customer orders.
    - **Action**: Staff contacts the customer via phone call or WhatsApp to verify delivery address and intent to receive the parcel.
 2. **`confirmed` (Customer Verified)**:
    - Staff verified the customer. Warehouse packages the parcel and schedules courier handover.
+   - Customer receives a status update email if an email address is on file.
 3. **`shipped` (In Transit to Courier)**:
    - Parcel handed over to the courier (e.g. Steadfast, Pathao, RedX).
-   - Customer receives an automated email notification that their parcel is on its way.
+   - Customer receives a status update email if an email address is on file.
 4. **`out_for_delivery` (Optional Delivery Milestone)**:
    - Courier rider is delivering the parcel today.
 5. **`delivered` (Fulfilled & Paid)**:
    - Courier successfully collected Cash-on-Delivery and delivered the goods. Order is complete.
+   - Customer receives a status update email if an email address is on file.
 6. **`cancelled` (Restocked)**:
    - Customer requested cancellation or failed phone verification.
    - **Crucial**: Setting status to `cancelled` automatically triggers database inventory restitution, adding the item quantities back into available stock.
@@ -149,7 +151,7 @@ Navigate to **Admin → Storefront** (`/admin/storefront`) to adjust homepage me
 The homepage features a curated **7-slot visual collage** of top product categories:
 - Toggle categories between **Available** and **Featured in Collage** (maximum 7).
 - Reorder slots using the **Up / Down** controls to assign which category occupies the primary prominent visual tile.
-- Upload high-quality category cover photography (max 3 MB).
+- Upload high-quality category cover photography (JPEG, PNG, or WebP, max 5 MB).
 
 ---
 
@@ -158,45 +160,44 @@ The homepage features a curated **7-slot visual collage** of top product categor
 Navigate to **Admin → Staff** (`/admin/staff`) *(Admin role only)*.
 
 ### Adding New Staff
-1. Have the employee create an account on the storefront via `/signup`.
-2. Find their email in `/admin/staff`.
-3. Select their role (`staff` or `admin`) and click **Update Role**.
-4. The user will immediately gain access to `/admin`.
+1. Have the employee create a customer account on the storefront via `/signup`.
+2. In **Add Staff Member**, enter their **Account Email** and click **Add Staff**.
+3. The user is promoted to `staff` and immediately gains access to `/admin`.
+*(Note: To promote another user to `admin`, run `supabase/scripts/bootstrap-admin.sql` in the Supabase SQL Editor.)*
 
 ### Audit Trail
-Every single role promotion or demotion is permanently written to the immutable `admin_audit_log` table, recording who performed the change, target user, old role, new role, and exact timestamp.
+Every staff promotion or demotion via `/admin/staff` writes an immutable record to `admin_audit_log` (storing performer, action, target user/email, old role, new role, and timestamp), inspectable in the Supabase Dashboard.
 
 ---
 
 ## 7. Customer Suggestions
 
-Customers can recommend new artisanal items via the **"Suggest an Item"** button on the storefront.
-- Submissions are delivered directly to the store owner inbox (`ADMIN_NOTIFICATION_EMAIL`).
-- **Anti-Spam Bot Defense**: The form features an invisible honeypot trap. Automated spam bots attempting to spam the inbox are silently acknowledged without forwarding junk mail to your inbox.
+Customers can submit product sourcing requests via the **"Special Requests"** section (`#suggest`) on the storefront homepage.
+- Submissions are emailed to `SUGGESTION_RECIPIENT_EMAIL` (falling back to `ADMIN_NOTIFICATION_EMAIL`).
+- **Anti-Spam Bot Defense**: The form includes a hidden honeypot field. Automated bots filling the honeypot receive a silent success response without sending email.
 
 ---
 
 ## 8. Incident & Emergency Runbook
 
 ### Scenario A: Customer Requests Order Cancellation
-- **Within 24 hours (Pending)**: If the customer calls or messages to cancel before dispatch:
+- **Within 24 hours (Pending)**: Authenticated customers can cancel eligible orders directly from `/account/orders`, or staff can cancel from the admin panel:
   1. Open `/admin/orders/[id]`.
-  2. Click **Update Status** → Select **Cancelled**.
-  3. Enter cancellation notes (e.g. *"Customer requested cancellation via WhatsApp"*).
-  4. The system automatically executes the `increment_stock` procedure, returning stock to the catalog.
+  2. Select **Cancelled** in the order status dropdown and confirm **Cancel Order** in the dialog.
+  3. The system automatically executes `increment_stock`, returning quantities to the catalog.
 
 ### Scenario B: Physical Stock Does Not Match Database Count
 If warehouse physical inventory is lower than the database count:
 1. Immediately navigate to `/admin/products/[id]`.
 2. Locate the specific variant row in the inventory table.
 3. Overwrite the **Stock Qty** field with the true physical count.
-4. Click **Save Product Changes**.
-5. If physical stock is 0, the storefront will display *"Sold Out"* and prevent checkout.
+4. Click **Save Changes** in the sticky header.
+5. If physical stock is 0, the storefront displays out-of-stock state and prevents checkout.
 
 ### Scenario C: Customer Reports "Too Many Requests" (Rate Limit Error)
-Bashtoli protects against checkout bots via Upstash Redis. Legitimate users will rarely see this unless clicking rapidly:
-1. Ask the customer to wait 60 seconds and refresh the checkout page.
-2. In an emergency, the store administrator can log into the Upstash Redis Console and delete keys matching `rl:order:*` or `rl:checkout:*`.
+Bashtoli protects against bots and abuse via Upstash Redis (`rl:auth`, `rl:otp-send`, `rl:otp-verify`, `rl:order`, `rl:checkout`, `rl:search`):
+1. Ask the customer to wait 60 seconds (or 15 minutes for repeated OTP attempts) and retry.
+2. In an emergency, the store administrator can log into the Upstash Redis Console and delete the relevant keys (such as `rl:order:<ip>` or `rl:checkout:<ip>`).
 
 ### Scenario D: Courier Cash-on-Delivery Reconciliation
 When courier disbursements are deposited to the company bank account:

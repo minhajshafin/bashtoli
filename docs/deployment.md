@@ -14,32 +14,53 @@
 ### Local Development
 
 1. Clone repository
-2. Copy `.env.local.example` → `.env.local`
-3. Fill in Supabase, Upstash Redis, and Resend credentials
+2. Copy `.env.example` → `.env.local`
+3. Fill in Supabase credentials (staging project), `ORDER_COOKIE_SECRET`, and optionally Upstash Redis / Resend credentials
 4. Run `npm run dev`
 
-### Staging (Recommended)
+### Staging / Preview
 
-- Separate Supabase project or branch
-- Vercel preview/staging deployment
+- Dedicated Supabase staging project
+- Vercel Preview deployment (points strictly to staging credentials, never production)
 - Upstash Redis staging database
-- Resend test mode
-- Used for owner review before launch (Phase 7–8)
+- Resend test mode (optional locally; required in Vercel Preview scope per `lib/env.ts`)
 
 ### Production
 
-- Supabase production project
+- Dedicated Supabase production project (`ap-southeast-1` Singapore) with daily backups or PITR enabled
 - Vercel production deployment
 - Upstash Redis production REST credentials (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`)
-- Resend production API key
-- Vercel Web Analytics & Speed Insights enabled
-- Custom domain (`bashtoli.com`)
+- Resend production API key & verified sending domain
+- Vercel Web Analytics enabled via `AnalyticsIdle` (`@vercel/analytics/react`)
+- Domain: `bashtoli.vercel.app` (or custom domain `bashtoli.com` once configured)
 
 ## Environment Variables
 
-See [Tech Stack — Environment Variables](./tech-stack.md#environment-variables-planned) for the full list.
+All environment variables are documented in [`.env.example`](../.env.example) and validated at boot via `lib/env.ts` (`instrumentation.ts`). Never reveal, log, or commit real values.
 
-**Critical:** `SUPABASE_SECRET_KEY` must never be exposed to the client. Verify with `grep` that it does not appear in client bundles.
+### Required in Production & Preview (Vercel)
+
+Every variable below must be set in **both** the **Production** and **Preview** Vercel scopes (with separate staging values in Preview and production values in Production):
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (must start with `sb_publishable_`; never use legacy `anon` keys)
+- `SUPABASE_SECRET_KEY` (must start with `sb_secret_`; server-only, never use legacy `service_role` keys)
+- `ORDER_COOKIE_SECRET` (minimum 32 characters; HMAC-SHA256 signing for guest order cookies)
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
+- `RESEND_API_KEY`
+- `ADMIN_NOTIFICATION_EMAIL`
+- `NEXT_PUBLIC_APP_URL` (canonical URL without trailing slash; save as Vercel non-secret Config so it stays editable)
+
+### Optional / Tooling Variables
+
+- `E2E_SUPABASE_URL`: Required locally to run Playwright E2E tests (must strictly equal `NEXT_PUBLIC_SUPABASE_URL`; blocks accidental runs against production)
+- `SCRIPT_TARGET_URL`: Required to run standalone database scripts (`seed-db`, `seed:demo`, `test-rpc`)
+- `RESEND_FROM_EMAIL`: Verified sender header (defaults to `Bashtoli <orders@bashtoli.com>`)
+- `SUGGESTION_RECIPIENT_EMAIL`: Separate inbox for homepage suggestions (defaults to `ADMIN_NOTIFICATION_EMAIL`)
+- `NEXT_PUBLIC_WHATSAPP_NUMBER`: E.164 WhatsApp support number without `+` (defaults to `8801825414737`)
+
+**Critical:** `SUPABASE_SECRET_KEY` must never be exposed to the browser or imported by Client Components (`lib/supabase/server.ts` enforces `server-only`).
 
 ## Vercel Configuration
 
@@ -51,7 +72,7 @@ Configured in `vercel.json`:
 
 1. **Create Project**: In [Supabase Dashboard](https://supabase.com/dashboard), create a new project in region **Singapore (`ap-southeast-1`)**.
 2. **Apply Database Schema**:
-   - **Option A (Recommended)**: Open **SQL Editor** → **New Query**, paste the entire contents of [`supabase/scripts/master-schema.sql`](file:///home/billy/Projects/bashtoli/supabase/scripts/master-schema.sql), and click **Run**.
+   - **Option A (Recommended)**: Open **SQL Editor** → **New Query**, paste the entire contents of [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql), and click **Run**.
    - **Option B (Sequential Migrations)**: Run the 7 migrations in order from `supabase/migrations/`:
      1. `001_types_and_extensions.sql` (Enums, extensions, `app_private` schema)
      2. `002_core_tables.sql` (16 core tables and relational constraints)
@@ -60,13 +81,22 @@ Configured in `vercel.json`:
      5. `005_row_level_security.sql` (Hardened RLS policies for all 16 tables)
      6. `006_storage.sql` (`product-images` bucket and RLS policies)
      7. `007_table_grants.sql` (Explicit least-privilege `GRANT`/`REVOKE` permissions on all 16 tables)
-3. **Verify Storage Bucket**: In **Storage** → verify the `product-images` bucket exists with public read access and 5MB file limit (`5242880` bytes). All storefront imagery (product gallery, category covers, hero slides) resides in this single bucket.
-4. **Bootstrap Owner Admin Account**: See the step-by-step section below.
+3. **Verify Storage Bucket**: In **Storage** → verify the `product-images` bucket exists with public read access and a 5 MB file limit (`5242880` bytes). All storefront imagery (product gallery, category covers, hero slides) resides in this single bucket.
+4. **Configure Supabase Auth (Email OTP & SMTP)**:
+   - Under **Authentication → Providers → Email**, verify **Confirm email** is enabled, keep OTP length at 6–8 digits, and set an appropriate expiry (e.g. `900` seconds / 15 minutes). Enable leaked-password protection if available on your project tier.
+   - Under **Authentication → Email Templates**, configure **Confirm signup** and **Reset Password** to display the numeric OTP (`{{ .Token }}`) rather than confirmation/reset links (immune to email link scanners and cross-device friendly):
+     - Confirm signup: `<p>Your Bashtoli verification code is: <strong>{{ .Token }}</strong></p>`
+     - Reset Password: `<p>Your Bashtoli password reset code is: <strong>{{ .Token }}</strong></p>`
+     - *(Note: `/api/auth/callback` remains active for PKCE/legacy fallback when Redirect URLs include `https://<your-domain>/api/auth/callback**` and `https://*.vercel.app/api/auth/callback**`.)*
+   - Configure Custom SMTP in Supabase Auth settings using Resend SMTP and verify your domain's DNS records (SPF, DKIM, DMARC) in Resend.
+5. **Confirm Backups & Never Seed Test Data in Production**:
+   - Enable automated daily backups or Point-in-Time Recovery (PITR) on the production project.
+   - Never run `supabase/scripts/seed-test-data.sql` or `npm run seed:demo` against production.
+6. **Bootstrap Owner Admin Account**: See the step-by-step section below.
 
 ## Bootstrapping the First Admin User
 
-There is no admin UI until Phase 2. Use this one-time SQL script to promote
-the first user to `admin` immediately after they sign up.
+After deploying the app, use this one-time SQL script to promote the first store owner account to `admin` (additional `staff` members can then be promoted via `/admin/staff`).
 
 ### Step-by-step
 
@@ -97,30 +127,12 @@ If the SQL Editor is not available, update the role directly:
 2. Find the row by user ID
 3. Click the `role` cell → change value to `admin` → Save
 
-### Dev environment default credentials
+### Production Safety Note
 
-A default admin account has been created for the **development** Supabase project:
-
-| Field    | Value                  |
-|----------|------------------------|
-| Email    | `<set in Supabase>`    |
-| Password | `<set in Supabase>`    |
-| Role     | `admin`                |
-| UUID     | `<set in Supabase>`    |
-
-> [!CAUTION]
-> **Change these credentials before going to production.**
-> Log in to the Supabase Dashboard → Authentication → Users, select this user,
-> and update the email and password to the real owner's credentials.
-> Alternatively, delete this account and run `bootstrap-admin.sql` with a
-> newly signed-up real account.
-
-### Notes
-
+- Do **not** seed default admin credentials in production; have the store owner sign up via `/signup` and promote their UUID via `bootstrap-admin.sql`.
 - The script is **idempotent** — safe to run multiple times on the same user.
 - Running it on an already-admin user produces the same result.
-- **Do not hardcode the UUID** in the repository — always paste it at run time.
-- For production: run the script once, then remove the UUID from your clipboard.
+- **Do not hardcode or commit user UUIDs** in the repository.
 
 ## Rate Limiting & Abuse Prevention (Upstash Redis)
 
@@ -130,11 +142,12 @@ Distributed rate limiting is enforced in `proxy.ts` (Next.js Edge middleware) an
 
 | Key Prefix | Target Route / Action | Sliding Window Limit | Action on Exceeded |
 |---|---|---|---|
-| `rl:auth` | `/login`, `/signup`, `/forgot-password`, `/reset-password` | **20 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
+| `rl:auth` | `/login`, `/signup`, `/forgot-password`, `/reset-password` (`POST` mutations) | **20 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
 | `rl:otp-verify` | Signup & recovery OTP verification actions | **5 attempts / 15 minutes** per hashed email | Friendly throttle error in UI |
 | `rl:otp-send` | Signup & recovery OTP send/resend actions | **5 sends / 15 minutes** per hashed email | Friendly throttle error in UI |
-| `rl:order` | `/order/lookup`, `/order/:orderNumber` | **5 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
-| `rl:checkout` | `createOrderAction` (COD checkout submission) | **5 requests / 60 seconds** per IP | Friendly error toast in checkout UI |
+| `rl:order` | `/order/lookup`, `/order/:orderNumber`, `lookupOrder` | **5 requests / 60 seconds** per IP | HTTP 429 or friendly retry error |
+| `rl:checkout` | `submitCheckout` (COD checkout submission) | **5 requests / 60 seconds** per IP | Friendly retry error in checkout UI |
+| `rl:search` | `GET /api/search` | **30 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
 
 ### Edge IP Extraction & Security
 
@@ -163,48 +176,46 @@ If `UPSTASH_REDIS_REST_URL` is unconfigured, or if Upstash experiences temporary
 
 ## Observability & Error Monitoring
 
-Bashtoli uses a zero-dependency, cloud-native observability stack optimized for Next.js on Vercel:
+Bashtoli uses a cloud-native observability stack optimized for Next.js on Vercel:
 
-1. **Vercel Web Analytics & Real User Monitoring (RUM):**
-   - Initialized via `<Analytics />` from `@vercel/analytics/react` in [`app/layout.tsx`](file:///home/billy/Projects/bashtoli/app/layout.tsx).
-   - Monitors live pageviews, referrers, and geo-distribution without cookies or PII collection.
+1. **Vercel Web Analytics & Core Web Vitals:**
+   - Lazy-loaded via `AnalyticsIdle` (`@vercel/analytics/react`) in [`app/layout.tsx`](../app/layout.tsx).
+   - Monitors live pageviews, referrers, geo-distribution, and Web Vitals without cookies or PII collection.
+   - Permitted via Content-Security-Policy headers allowing `https://va.vercel-scripts.com` and `https://vitals.vercel-insights.com`.
 
-2. **Core Web Vitals & Speed Insights:**
-   - Tracks real-world Largest Contentful Paint (LCP), Interaction to Next Paint (INP), and Cumulative Layout Shift (CLS).
-   - Enabled via Content-Security-Policy headers allowing `https://va.vercel-scripts.com` and `https://vitals.vercel-insights.com`.
-
-3. **Vercel Serverless Function & Edge Runtime Logs:**
-   - Real-time streaming of all Server Action errors, failed database operations, and Resend email dispatches.
-   - Configured with alerts for any sudden spike in HTTP 5xx responses.
+2. **Vercel Serverless Function & Edge Runtime Logs:**
+   - Streaming logs for Server Action errors (sanitized without raw PII/details), failed database operations, and Resend email dispatches.
 
 ---
 
-## Launch Checklist (Phase 8)
+## Post-Launch Schema Migration Workflow
 
-### Pre-Deploy
+- Migrations `001`–`006` are immutable; never edit them retrospectively.
+- Add every schema change as a new numbered migration (`008_*.sql` onward) and regenerate [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql) with `node scripts/build-master-schema.mjs`.
+- Keep migrations backward-compatible with running production code (add nullable/default columns first; include matching RLS and `GRANT`/`REVOKE` statements in the same migration).
+- Validate every migration on **Staging** (SQL smoke test [`supabase/tests/place_order_smoke.sql`](../supabase/tests/place_order_smoke.sql) + Playwright) before applying it to Production.
 
-- [ ] All 8 Playwright E2E tests passing (`npm run test:e2e`)
-- [ ] All 13 unit test suites passing (`npm test`)
-- [ ] 0 lint errors (`npm run lint`) and 0 vulnerabilities (`npm audit`)
-- [ ] Vercel Analytics active in RootLayout
-- [ ] Upstash Redis credentials set in Vercel production environment
-- [ ] Supabase RLS policies and guest order claiming RPC active
-- [ ] Resend domain verified (`<set in Vercel>`) with production API key
-- [ ] Owner has verified real product catalog, pricing, and initial stock
-- [ ] About/Contact pages and WhatsApp contact link populated
+---
 
-### Deploy
+## Release Verification & Smoke Test
 
-- [ ] Deploy to Vercel production
-- [ ] Verify custom domain (`bashtoli.com`) SSL and DNS propagation
-- [ ] Smoke test: browse → cart → checkout → admin order inspection
-- [ ] Verify transactional email delivery (owner notification + customer receipt)
+### Pre-Merge Verification
 
-### Post-Launch
+- [ ] `npm run lint` passes with 0 errors
+- [ ] `npx tsc --noEmit` passes
+- [ ] `npm test` passes (47 Vitest unit test suites)
+- [ ] `npm run build` succeeds
+- [ ] `npm run test:e2e` passes on staging (19 tests across 9 Playwright spec files) when auth, checkout, orders, admin, or E2E-covered UI changed
+- [ ] All required `lib/env.ts` variables exist in both Production and Preview Vercel scopes
 
-- [ ] Handoff training session with owner/staff
-- [ ] Review Vercel Analytics and Core Web Vitals over the first 48 hours
-- [ ] Monitor Upstash Redis usage and rate limiting analytics
+### Live Smoke Test (Preview / Production)
+
+- [ ] Browse catalog and verify storefront imagery & variants load
+- [ ] Test Email OTP signup verification and 3-step forgot-password recovery (`/forgot-password` -> OTP -> `/reset-password`)
+- [ ] Place a Cash on Delivery (COD) order at `/checkout` and verify redirection to `/order/[orderNumber]` with guest token access
+- [ ] Verify order emails arrive (`customer` receipt when email provided, and owner alert at `ADMIN_NOTIFICATION_EMAIL`)
+- [ ] Log in to `/admin/orders`, verify order details, and transition status (`pending` -> `confirmed`)
+- [ ] Verify cancellation restores variant stock via `increment_stock`
 
 ## Rollback Plan
 
@@ -217,8 +228,7 @@ Bashtoli uses a zero-dependency, cloud-native observability stack optimized for 
 | Tool | What to Watch |
 |---|---|
 | Vercel Runtime Logs | Server Action errors, 5xx responses, Resend dispatches |
-| Vercel Analytics | Real-user page traffic, top referrers, bounce rate |
-| Vercel Speed Insights | Core Web Vitals (LCP < 2.5s, INP < 200ms, CLS < 0.1) |
+| Vercel Analytics | Real-user page traffic, top referrers, Web Vitals (LCP, INP, CLS) |
 | Upstash Redis Console | Rate limiting key hits, command volume, latency |
 | Supabase Dashboard | Postgres connections, disk IOPS, auth sessions |
 | Resend Dashboard | Email delivery rates, bounce / spam reports |
