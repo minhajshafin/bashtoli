@@ -451,8 +451,8 @@ export async function createTestGuestOrder(
       fulfillment_type: 'delivery',
       delivery_zone: 'inside_dhaka',
       subtotal: 250,
-      delivery_fee: 80,
-      total: 330,
+      delivery_fee: 70,
+      total: 320,
       status: 'pending',
     })
     .select('id, order_number, access_token')

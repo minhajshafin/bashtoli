@@ -41,12 +41,9 @@ test.describe('E2E Guest Checkout & Order Tracking Flow', () => {
     await expect(addToBagButton).toBeVisible()
     await addToBagButton.click()
 
-    // Wait for toast or brief animation
-    await page.waitForTimeout(500)
-
-    // Click cart/bag link in navigation to open shopping bag drawer
-    const bagLink = page.locator('a[href="/bag"]').first()
-    await expect(bagLink).toBeVisible()
+    // Wait for cart badge to reflect added item, then open shopping bag drawer
+    const bagLink = page.getByRole('link', { name: 'View Shopping Bag (1)' })
+    await expect(bagLink).toBeVisible({ timeout: 10000 })
     await bagLink.click()
 
     // Drawer opens: click "View Full Shopping Bag" to navigate to /bag
@@ -60,7 +57,7 @@ test.describe('E2E Guest Checkout & Order Tracking Flow', () => {
     await expect(page.locator('body')).toContainText('E2E Test Bamboo Product')
 
     // Click "Proceed to Checkout"
-    const checkoutLink = page.locator('a[href="/checkout"]').first()
+    const checkoutLink = page.getByRole('link', { name: /Proceed to Checkout/i })
     await expect(checkoutLink).toBeVisible()
     await checkoutLink.click()
 

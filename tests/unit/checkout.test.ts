@@ -73,6 +73,15 @@ describe('submitCheckout server action', () => {
     mockSendOrderEmails.mockResolvedValue(undefined)
   })
 
+  it('rejects checkout when rate limit is exceeded without querying database or RPC', async () => {
+    mockCheckRateLimit.mockResolvedValueOnce({ limited: true, retryAfter: 42 })
+
+    const res = await submitCheckout(VALID_FORM, SAMPLE_CART)
+    expect(res.error).toBe('Too many checkout attempts. Please wait 42 seconds before trying again.')
+    expect(mockFrom).not.toHaveBeenCalled()
+    expect(mockRpc).not.toHaveBeenCalled()
+  })
+
   it('rejects checkout when cart is empty', async () => {
     const res = await submitCheckout(VALID_FORM, [])
     expect(res.error).toContain('cart is empty')
@@ -337,5 +346,192 @@ describe('submitCheckout server action', () => {
       expect(res.error).toContain(expected)
       expect(res.error).not.toContain(prefix)
     }
+  })
+
+  it('rejects checkout when variant or parent product is inactive or missing during pre-flight', async () => {
+    // Variant inactive
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        in: vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: 'd1111111-1111-1111-1111-111111111111',
+              price: 150,
+              active: false,
+              stock_qty: 10,
+              product_id: 'f1111111-1111-1111-1111-111111111111',
+              products: {
+                id: 'f1111111-1111-1111-1111-111111111111',
+                name: 'Bamboo Pen',
+                slug: 'bamboo-pen',
+                active: true,
+              },
+            },
+          ],
+          error: null,
+        }),
+      }),
+    })
+
+    const inactiveVariantRes = await submitCheckout(VALID_FORM, SAMPLE_CART)
+    expect(inactiveVariantRes.error).toContain('no longer available')
+    expect(mockRpc).not.toHaveBeenCalled()
+
+    // Parent product inactive
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        in: vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: 'd1111111-1111-1111-1111-111111111111',
+              price: 150,
+              active: true,
+              stock_qty: 10,
+              product_id: 'f1111111-1111-1111-1111-111111111111',
+              products: {
+                id: 'f1111111-1111-1111-1111-111111111111',
+                name: 'Bamboo Pen',
+                slug: 'bamboo-pen',
+                active: false,
+              },
+            },
+          ],
+          error: null,
+        }),
+      }),
+    })
+
+    const inactiveProductRes = await submitCheckout(VALID_FORM, SAMPLE_CART)
+    expect(inactiveProductRes.error).toContain('no longer available')
+    expect(mockRpc).not.toHaveBeenCalled()
+  })
+
+  it('uses authoritative DB product name instead of untrusted client cart name and forwards authenticated user + pickup params', async () => {
+    mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'auth-user-1' } }, error: null })
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        in: vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: 'd1111111-1111-1111-1111-111111111111',
+              price: 150,
+              active: true,
+              stock_qty: 10,
+              product_id: 'f1111111-1111-1111-1111-111111111111',
+              products: {
+                id: 'f1111111-1111-1111-1111-111111111111',
+                name: 'Bamboo Pen',
+                slug: 'bamboo-pen',
+                active: true,
+              },
+            },
+          ],
+          error: null,
+        }),
+      }),
+    })
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        order_number: 'ORD-20260912-0100',
+        access_token: 'tok-pickup-100',
+        subtotal: 300,
+        delivery_fee: 0,
+        total: 300,
+      },
+      error: null,
+    })
+
+    const tamperedCart: CartItem[] = [
+      {
+        ...SAMPLE_CART[0],
+        name: '<script>alert("xss")</script>',
+        variant_name: 'Default',
+      },
+    ]
+
+    const res = await submitCheckout(
+      {
+        ...VALID_FORM,
+        fulfillment_type: 'pickup',
+        delivery_zone: null,
+      },
+      tamperedCart
+    )
+
+    expect(res.error).toBeNull()
+    expect(res.orderNumber).toBe('ORD-20260912-0100')
+    expect(mockRpc).toHaveBeenCalledWith(
+      'place_order',
+      expect.objectContaining({
+        p_user_id: 'auth-user-1',
+        p_fulfillment_type: 'pickup',
+        p_delivery_zone: null,
+        p_items: [
+          expect.objectContaining({
+            product_name: 'Bamboo Pen',
+          }),
+        ],
+      })
+    )
+    expect(mockSendOrderEmails).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order_number: 'ORD-20260912-0100',
+        delivery_fee: 0,
+        total: 300,
+      }),
+      expect.arrayContaining([
+        expect.objectContaining({
+          product_name: 'Bamboo Pen',
+          price_at_purchase: 150,
+        }),
+      ])
+    )
+  })
+
+  it('still returns checkout confirmation if sendOrderEmails throws', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        in: vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: 'd1111111-1111-1111-1111-111111111111',
+              price: 150,
+              active: true,
+              stock_qty: 10,
+              product_id: 'f1111111-1111-1111-1111-111111111111',
+              products: {
+                id: 'f1111111-1111-1111-1111-111111111111',
+                name: 'Bamboo Pen',
+                slug: 'bamboo-pen',
+                active: true,
+              },
+            },
+          ],
+          error: null,
+        }),
+      }),
+    })
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        order_number: 'ORD-20260912-0101',
+        access_token: 'tok-email-fail',
+        subtotal: 300,
+        delivery_fee: 70,
+        total: 370,
+      },
+      error: null,
+    })
+    mockSendOrderEmails.mockRejectedValueOnce(new Error('Resend API outage'))
+
+    const res = await submitCheckout(VALID_FORM, SAMPLE_CART)
+
+    expect(res).toEqual({
+      error: null,
+      orderNumber: 'ORD-20260912-0101',
+      accessToken: 'tok-email-fail',
+    })
+    expect(consoleSpy).toHaveBeenCalled()
+    consoleSpy.mockRestore()
   })
 })

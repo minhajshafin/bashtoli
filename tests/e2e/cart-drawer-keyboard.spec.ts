@@ -43,7 +43,7 @@ test.describe('Cart Drawer Keyboard Navigation & Accessibility', () => {
 
     // Press Tab from last element -> should cycle back to first element
     await page.keyboard.press('Tab')
-    const firstElement = focusables.first()
+    const firstElement = focusables.nth(0)
     await expect(firstElement).toBeFocused()
 
     // Press Shift+Tab from first element -> should cycle back to last element

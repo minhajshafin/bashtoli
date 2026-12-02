@@ -31,43 +31,54 @@ test.describe('Admin Storefront Customization', () => {
 
     // 2. Navigate to Storefront Management
     await page.goto('/admin/storefront')
-    await expect(page.locator('h1')).toContainText('Storefront Settings')
+    await expect(page.getByRole('heading', { name: 'Storefront Settings', level: 1 })).toBeVisible()
 
-    // 3. Find first slide edit button in HeroSlidesManager
-    const editButton = page.getByRole('button', { name: 'Edit Badge / Text' }).first()
+    // 3. Target the first hero slide card (#1) so homepage initial slide matches
+    const slideOneCard = page
+      .locator('section[aria-labelledby="hero-slides-heading"] span', { hasText: /^#1$/ })
+      .locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]')
+    const editButton = slideOneCard.getByRole('button', { name: 'Edit Badge / Text' })
     await expect(editButton).toBeVisible({ timeout: 15000 })
     await editButton.click()
 
-    // 4. Locate the Badge Text input
-    const badgeInput = page.locator('label:has-text("Badge Text") + input').first()
+    // 4. Locate the Badge Text input scoped to slide #1
+    const badgeInput = slideOneCard.getByLabel('Badge Text')
     await expect(badgeInput).toBeVisible()
 
     const originalBadge = await badgeInput.inputValue()
     const testBadge = 'E2E Hero ' + Date.now().toString().slice(-4)
 
-    // Fill new badge text
-    await badgeInput.fill(testBadge)
+    try {
+      // Fill new badge text and save
+      await badgeInput.fill(testBadge)
 
-    // Click Save Changes
-    const saveButton = page.getByRole('button', { name: 'Save Changes' })
-    await expect(saveButton).toBeVisible()
-    await saveButton.click()
+      const saveButton = slideOneCard.getByRole('button', { name: 'Save Changes' })
+      await expect(saveButton).toBeVisible()
+      await saveButton.click()
 
-    // Wait for success confirmation
-    await expect(page.locator('text=Slide updated successfully >> visible=true')).toBeVisible({ timeout: 15000 })
+      await expect(
+        page.locator('section[aria-labelledby="hero-slides-heading"]').getByRole('status')
+      ).toContainText('Slide updated successfully', {
+        timeout: 15000,
+      })
 
-    // 5. Navigate to storefront homepage
-    await page.goto('/')
-    await expect(page.locator('body')).toContainText(testBadge, { timeout: 15000 })
-
-    // 6. Cleanup: revert to original badge
-    await page.goto('/admin/storefront')
-    const cleanupEditBtn = page.getByRole('button', { name: 'Edit Badge / Text' }).first()
-    await cleanupEditBtn.click()
-
-    const cleanupInput = page.locator('label:has-text("Badge Text") + input').first()
-    await cleanupInput.fill(originalBadge || 'New Collection')
-    await page.getByRole('button', { name: 'Save Changes' }).click()
-    await expect(page.locator('text=Slide updated successfully >> visible=true')).toBeVisible({ timeout: 15000 })
+      // 5. Navigate to storefront homepage and confirm badge updates
+      await page.goto('/')
+      await expect(page.locator('body')).toContainText(testBadge, { timeout: 15000 })
+    } finally {
+      // 6. Cleanup: revert slide #1 to original badge even if assertions fail
+      await page.goto('/admin/storefront')
+      const cleanupCard = page
+        .locator('section[aria-labelledby="hero-slides-heading"] span', { hasText: /^#1$/ })
+        .locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]')
+      await cleanupCard.getByRole('button', { name: 'Edit Badge / Text' }).click()
+      await cleanupCard.getByLabel('Badge Text').fill(originalBadge || 'New Collection')
+      await cleanupCard.getByRole('button', { name: 'Save Changes' }).click()
+      await expect(
+        page.locator('section[aria-labelledby="hero-slides-heading"]').getByRole('status')
+      ).toContainText('Slide updated successfully', {
+        timeout: 15000,
+      })
+    }
   })
 })

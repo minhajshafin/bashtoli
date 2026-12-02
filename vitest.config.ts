@@ -1,11 +1,12 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import tsconfigPaths from 'vite-tsconfig-paths'
 
 export default defineConfig({
+  resolve: {
+    // Native Vite support for @/* path aliases from tsconfig.json
+    tsconfigPaths: true,
+  },
   plugins: [
-    // Resolves @/* path aliases from tsconfig.json automatically
-    tsconfigPaths(),
     // React JSX transform for component tests
     react(),
   ],
@@ -32,7 +33,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
-      include: ['lib/**/*.ts', 'app/**/*.ts', 'app/**/*.tsx'],
+      include: ['lib/**/*.ts', 'lib/**/*.tsx', 'components/**/*.ts', 'components/**/*.tsx', 'app/**/*.ts', 'app/**/*.tsx'],
       exclude: ['lib/supabase/database.types.ts', '**/*.test.*'],
     },
   },

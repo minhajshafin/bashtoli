@@ -8,6 +8,7 @@ import {
   setOrderVerificationCookie,
   isOrderCookieVerified,
 } from '@/lib/utils/order-token'
+import { resolveOrderAccess } from '@/lib/order/access'
 
 describe('Order Token & Authorization Utilities', () => {
   const TEST_SECRET = 'test-order-cookie-secret-1234567890'
@@ -205,118 +206,50 @@ describe('Order Token & Authorization Utilities', () => {
     })
   })
 
-  describe('Authorization Rules Evaluation', () => {
-    // Pure logic helper testing the access level resolution rules
-    function resolveOrderAccess({
-      userId,
-      orderUserId,
-      userRole,
-      queryToken,
-      orderAccessToken,
-      isCookieVerified,
-    }: {
-      userId?: string | null
-      orderUserId?: string | null
-      userRole?: string | null
-      queryToken?: string | null
-      orderAccessToken: string
-      isCookieVerified: boolean
-    }): 'FULL_VIEW' | 'PARTIAL_VIEW' | 'VERIFICATION_GATE' {
-      const isOwner = Boolean(userId && orderUserId && userId === orderUserId)
-      const isStaffOrAdmin = userRole === 'staff' || userRole === 'admin'
-      const hasValidToken = timingSafeEqualStrings(queryToken, orderAccessToken)
-
-      if (isOwner || isStaffOrAdmin || hasValidToken) {
-        return 'FULL_VIEW'
+  describe('Integration with resolveOrderAccess (lib/order/access.ts)', () => {
+    it('grants "full" access via token and "partial" access via signed verification cookie', () => {
+      const signedCookie = signOrderVerification(ORDER_NUMBER, TEST_SECRET)
+      const cookieName = getOrderVerificationCookieName(ORDER_NUMBER)
+      const cookieStore = {
+        get: vi.fn((name: string) =>
+          name === cookieName ? { value: signedCookie } : undefined
+        ),
       }
 
-      if (isCookieVerified) {
-        return 'PARTIAL_VIEW'
+      const order = {
+        user_id: null,
+        access_token: VALID_TOKEN,
       }
 
-      return 'VERIFICATION_GATE'
-    }
+      expect(
+        resolveOrderAccess({
+          order,
+          user: null,
+          role: null,
+          token: VALID_TOKEN,
+          cookieVerified: false,
+        })
+      ).toBe('full')
 
-    it('grants FULL_VIEW to the authenticated order owner', () => {
-      const access = resolveOrderAccess({
-        userId: 'user-123',
-        orderUserId: 'user-123',
-        userRole: 'customer',
-        queryToken: null,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(access).toBe('FULL_VIEW')
-    })
+      expect(
+        resolveOrderAccess({
+          order,
+          user: null,
+          role: null,
+          token: 'tampered-token',
+          cookieVerified: isOrderCookieVerified(cookieStore, ORDER_NUMBER, TEST_SECRET),
+        })
+      ).toBe('partial')
 
-    it('grants FULL_VIEW to staff and admin users regardless of ownership or token', () => {
-      const staffAccess = resolveOrderAccess({
-        userId: 'staff-999',
-        orderUserId: 'user-123',
-        userRole: 'staff',
-        queryToken: null,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(staffAccess).toBe('FULL_VIEW')
-
-      const adminAccess = resolveOrderAccess({
-        userId: 'admin-001',
-        orderUserId: 'user-123',
-        userRole: 'admin',
-        queryToken: null,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(adminAccess).toBe('FULL_VIEW')
-    })
-
-    it('grants FULL_VIEW to guests with a valid access token matching in constant time', () => {
-      const guestTokenAccess = resolveOrderAccess({
-        userId: null,
-        orderUserId: null,
-        userRole: null,
-        queryToken: VALID_TOKEN,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(guestTokenAccess).toBe('FULL_VIEW')
-    })
-
-    it('grants PARTIAL_VIEW to guests with verified cookie (no token, not owner)', () => {
-      const partialAccess = resolveOrderAccess({
-        userId: null,
-        orderUserId: null,
-        userRole: null,
-        queryToken: null,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: true,
-      })
-      expect(partialAccess).toBe('PARTIAL_VIEW')
-    })
-
-    it('routes to VERIFICATION_GATE when guest has no token and no verified cookie', () => {
-      const gateAccess = resolveOrderAccess({
-        userId: null,
-        orderUserId: null,
-        userRole: null,
-        queryToken: null,
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(gateAccess).toBe('VERIFICATION_GATE')
-    })
-
-    it('routes to VERIFICATION_GATE when token is invalid or tampered', () => {
-      const gateAccess = resolveOrderAccess({
-        userId: null,
-        orderUserId: null,
-        userRole: null,
-        queryToken: 'invalid-token-tampered',
-        orderAccessToken: VALID_TOKEN,
-        isCookieVerified: false,
-      })
-      expect(gateAccess).toBe('VERIFICATION_GATE')
+      expect(
+        resolveOrderAccess({
+          order,
+          user: null,
+          role: null,
+          token: null,
+          cookieVerified: isOrderCookieVerified(cookieStore, 'ORD-20261020-9999', TEST_SECRET),
+        })
+      ).toBe('gate')
     })
   })
 })

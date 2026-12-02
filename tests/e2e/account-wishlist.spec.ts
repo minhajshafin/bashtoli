@@ -12,23 +12,26 @@ test.describe('Account Wishlist Persistence & Interactions', () => {
   })
 
   test('guest can toggle wishlist on product card with optimistic UI feedback', async ({ page }) => {
-    await page.goto('/products')
+    await page.goto('/products?q=E2E+Test+Bamboo+Product')
     await expect(page).toHaveTitle(/Stationery Catalog|Products/i)
+    await expect(page.getByRole('link', { name: 'E2E Test Bamboo Product' })).toBeVisible({ timeout: 15000 })
 
-    // Find the first product card's wishlist button
-    const firstWishlistButton = page.locator('button[aria-label="Add to wishlist"]:visible').first()
-    await expect(firstWishlistButton).toBeVisible({ timeout: 15000 })
+    // Wait for AuthAwareShell hydration so WishlistButton exits pending disabled state
+    const addWishlistButton = page.getByRole('button', { name: 'Add to wishlist' })
+    await expect(addWishlistButton).toBeVisible({ timeout: 15000 })
+    await expect(addWishlistButton).toBeEnabled({ timeout: 15000 })
 
     // Click to add to wishlist
-    await firstWishlistButton.click()
+    await addWishlistButton.click()
 
     // Expect button to toggle to "Remove from wishlist"
-    const removeWishlistButton = page.locator('button[aria-label="Remove from wishlist"]').first()
+    const removeWishlistButton = page.getByRole('button', { name: 'Remove from wishlist' })
     await expect(removeWishlistButton).toBeVisible({ timeout: 10000 })
+    await expect(removeWishlistButton).toBeEnabled({ timeout: 10000 })
 
     // Click again to toggle back
     await removeWishlistButton.click()
-    await expect(firstWishlistButton).toBeVisible({ timeout: 10000 })
+    await expect(addWishlistButton).toBeVisible({ timeout: 10000 })
   })
 
   test('authenticated customer wishlist syncs to database and /account/wishlist', async ({ page }) => {
@@ -46,12 +49,13 @@ test.describe('Account Wishlist Persistence & Interactions', () => {
     await page.goto('/products/e2e-test-bamboo-product')
     await expect(page.getByRole('heading', { name: 'E2E Test Bamboo Product' })).toBeVisible()
 
-    const addWishlistButton = page.locator('button[aria-label="Add to wishlist"]:visible').first()
+    const addWishlistButton = page.getByRole('button', { name: 'Add to wishlist' })
     await expect(addWishlistButton).toBeVisible({ timeout: 15000 })
+    await expect(addWishlistButton).toBeEnabled({ timeout: 15000 })
 
     // Click to add to wishlist
     await addWishlistButton.click()
-    const removeBtnPDP = page.locator('button[aria-label="Remove from wishlist"]:visible').first()
+    const removeBtnPDP = page.getByRole('button', { name: 'Remove from wishlist' })
     await expect(removeBtnPDP).toBeVisible({ timeout: 10000 })
     await expect(removeBtnPDP).toBeEnabled({ timeout: 10000 })
 
@@ -65,11 +69,12 @@ test.describe('Account Wishlist Persistence & Interactions', () => {
     await expect(pageBody).toContainText('E2E Test Bamboo Product')
 
     // 5. Remove the item using the card remove button
-    const removeBtn = page.locator('button[title="Remove from Wishlist"]:visible').first()
+    const removeBtn = page.getByRole('button', { name: 'Remove E2E Test Bamboo Product from wishlist' })
     await expect(removeBtn).toBeVisible({ timeout: 10000 })
+    await expect(removeBtn).toBeEnabled({ timeout: 10000 })
     await removeBtn.click()
 
     // 6. Verify item is removed
-    await expect(page.locator('button[title="Remove from Wishlist"]:visible')).toHaveCount(0, { timeout: 10000 })
+    await expect(removeBtn).toHaveCount(0, { timeout: 10000 })
   })
 })

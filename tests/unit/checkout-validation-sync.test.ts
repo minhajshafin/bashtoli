@@ -80,4 +80,56 @@ describe('Checkout form field validation parity with server schema', () => {
       expect(invalidEmail.error.issues[0].message).toBe('Invalid email address')
     }
   })
+
+  it('enforces full checkoutSchema refinement rules for fulfillment_type, delivery_zone, notes, and idempotency_key', () => {
+    const validBase = {
+      customer_name: 'Arif Rahman',
+      phone: '01712345678',
+      guest_email: 'arif@example.com',
+      address: 'House 12, Road 5, Dhanmondi, Dhaka',
+      fulfillment_type: 'delivery' as const,
+      delivery_zone: 'inside_dhaka' as const,
+      notes: '',
+      idempotency_key: 'a0000000-0000-4000-8000-000000000001',
+    }
+
+    expect(checkoutSchema.safeParse(validBase).success).toBe(true)
+
+    // Delivery without delivery_zone fails .refine()
+    const missingZone = checkoutSchema.safeParse({
+      ...validBase,
+      fulfillment_type: 'delivery',
+      delivery_zone: null,
+    })
+    expect(missingZone.success).toBe(false)
+    if (!missingZone.success) {
+      expect(missingZone.error.flatten().fieldErrors.delivery_zone).toContain(
+        'Delivery zone is required when fulfillment type is delivery'
+      )
+    }
+
+    // Pickup without delivery_zone succeeds
+    expect(
+      checkoutSchema.safeParse({
+        ...validBase,
+        fulfillment_type: 'pickup',
+        delivery_zone: null,
+      }).success
+    ).toBe(true)
+
+    // Notes > 500 chars and invalid UUID idempotency_key are rejected
+    expect(
+      checkoutSchema.safeParse({
+        ...validBase,
+        notes: 'N'.repeat(501),
+      }).success
+    ).toBe(false)
+
+    expect(
+      checkoutSchema.safeParse({
+        ...validBase,
+        idempotency_key: 'not-a-uuid',
+      }).success
+    ).toBe(false)
+  })
 })
