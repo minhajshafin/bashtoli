@@ -203,9 +203,9 @@ Bashtoli uses a cloud-native observability stack optimized for Next.js on Vercel
 
 - [ ] `npm run lint` passes with 0 errors
 - [ ] `npx tsc --noEmit` passes
-- [ ] `npm test` passes (47 Vitest unit test suites)
+- [ ] `npm test` passes (62 Vitest unit test suites, 518 tests)
 - [ ] `npm run build` succeeds
-- [ ] `npm run test:e2e` passes on staging (19 tests across 9 Playwright spec files) when auth, checkout, orders, admin, or E2E-covered UI changed
+- [ ] `npm run test:e2e` passes on staging (21 tests across 10 Playwright spec files) when auth, checkout, orders, admin, or E2E-covered UI changed
 - [ ] All required `lib/env.ts` variables exist in both Production and Preview Vercel scopes
 
 ### Live Smoke Test (Preview / Production)

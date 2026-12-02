@@ -221,7 +221,7 @@ Rate limiting is orchestrated via `@upstash/ratelimit` across `proxy.ts` (`lib/s
 
 - **Vercel Analytics**: Lazy-loaded client-side Web Vitals (LCP, INP, CLS) and page view analytics via `AnalyticsIdle` (`@vercel/analytics/react`) without tracking cookies.
 - **Runtime Logging**: Structured Next.js server logs for order placement, Resend email dispatch, and sanitized Server Action errors.
-- **Automated Test Suite**: 19 Playwright end-to-end tests across 9 spec files validating checkout, order token caching, OTP auth/recovery, guest claiming, admin fulfillment, visual CMS, keyboard drawer navigation, wishlist sync, and suggestions, alongside 47 Vitest unit test suites.
+- **Automated Test Suite**: 21 Playwright end-to-end tests across 10 spec files validating checkout, order token caching, OTP auth/recovery, guest claiming, admin fulfillment, admin RBAC/categories, visual CMS, keyboard drawer navigation, wishlist sync, and suggestions, alongside 62 Vitest unit test suites (518 tests).
 
 ---
 

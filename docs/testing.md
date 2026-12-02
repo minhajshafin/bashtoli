@@ -10,7 +10,9 @@
 
 ## Unit Testing (Vitest)
 
-Unit tests live under `tests/unit/` (47 test suites) and cover validation schemas, rate limiters, URL/redirect safety helpers, delivery fee math, order access policies, auth actions, cart/wishlist state, and UI components.
+Unit tests live under `tests/unit/` (62 test suites, 518 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, admin catalog/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
+
+Coverage is powered by `@vitest/coverage-v8` (`vitest.config.ts`) across `lib/`, `components/`, and `app/` (excluding `lib/supabase/database.types.ts` and test files).
 
 ```bash
 # Run all unit tests once
@@ -25,15 +27,15 @@ npm run test:coverage
 
 ## E2E Testing (Playwright)
 
-Bashtoli features a 19-test Playwright regression suite across 9 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational controls against a real Next.js server and staging Supabase database.
+Bashtoli features a 21-test Playwright regression suite across 10 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
-- **Global Setup (`tests/e2e/global-setup.ts`)**: Prunes stale `e2e-claim` / `e2e-admin` test accounts before starting the run.
+- **Global Setup (`tests/e2e/global-setup.ts`)**: Prunes stale `e2e-claim` / `e2e-admin` test accounts and `ORD-19990101-*` test orders older than 1 hour, and resets Upstash rate limits before starting the run.
 - **Test Helpers (`tests/e2e/test-helpers.ts`)**:
   - Automatically loads `.env.local` credentials and creates administrative Supabase clients (`getAdminClient()`).
   - Idempotently seeds an active test category, product (`E2E Test Bamboo Product`), variant, and high stock quantity via `ensureTestCatalog()`.
-  - Creates or resets confirmed test customers (`createOrGetTestCustomer()`).
+  - Creates or resets confirmed test customers (`createOrGetTestCustomer()`) and admin accounts (`createOrGetTestAdmin()`).
   - Seeds unclaimed guest orders (`createTestGuestOrder()`).
   - Standardizes UI login across customer and administrative roles (`loginViaUI()`).
 
@@ -45,6 +47,7 @@ Bashtoli features a 19-test Playwright regression suite across 9 spec files vali
 | `tests/e2e/order-token-caching.spec.ts` | **Order Token & Cache Isolation** | Ensures HTML responses without valid tokens never contain customer PII and consecutive requests with different tokens are never cached. |
 | `tests/e2e/auth-otp.spec.ts` | **Email OTP Auth & Recovery** | 360px mobile viewport layout check, unconfirmed signup verification via OTP code, and 3-step forgot-password recovery flow. |
 | `tests/e2e/admin-orders.spec.ts` | **Admin Order Fulfillment** | Admin authentication, `/admin/orders` table lookup, order status transitions (`pending` → `confirmed`), and order history tracking. |
+| `tests/e2e/admin-rbac-categories.spec.ts` | **Admin RBAC & Category Management** | Customer redirect off `/admin`, `staff` access to `/admin` + redirect off `/admin/staff`, `admin` access to `/admin/staff`, and category create → edit → delete CRUD lifecycle. |
 | `tests/e2e/guest-order-claim.spec.ts` | **Guest Order Claiming & Account Sync** | Places a guest order with matching phone/email, logs into customer account, detects `ClaimOrdersPrompt` banner, and atomically claims orders via `claim_guest_orders` RPC. |
 | `tests/e2e/account-wishlist.spec.ts` | **Wishlist Persistence & Sync** | **Guest:** Optimistic heart button toggle on product cards backed by `localStorage`.<br>**Customer:** Real-time database synchronization to Supabase and listing verification on `/account/wishlist`. |
 | `tests/e2e/admin-storefront.spec.ts` | **Storefront CMS & Customization** | Admin customization of Hero Slide badge text in `/admin/storefront` and verification that updates reflect live on the homepage (`/`). |
@@ -68,6 +71,7 @@ npx playwright test tests/e2e/checkout.spec.ts
 npx playwright test tests/e2e/auth-otp.spec.ts
 npx playwright test tests/e2e/order-token-caching.spec.ts
 npx playwright test tests/e2e/admin-orders.spec.ts
+npx playwright test tests/e2e/admin-rbac-categories.spec.ts
 npx playwright test tests/e2e/guest-order-claim.spec.ts
 npx playwright test tests/e2e/account-wishlist.spec.ts
 npx playwright test tests/e2e/admin-storefront.spec.ts
@@ -84,7 +88,7 @@ npx playwright show-report
 - **Database Authentication & RLS:** Test helpers leverage `getAdminClient()` using `SUPABASE_SECRET_KEY` to bypass schema caching anomalies during automated tests while standard Server Actions run against customer sessions.
 - **Accidental Production Safety Guard (`E2E_SUPABASE_URL`):** `getAdminClient()` in `tests/e2e/test-helpers.ts` strictly validates that `process.env.E2E_SUPABASE_URL` is set and exactly equals `process.env.NEXT_PUBLIC_SUPABASE_URL`. This safeguard prevents accidental test fixture execution or database seeding against an unintended or production database instance. Both variables must match in `.env.local` for E2E tests to run.
 - **Standalone Database Script Safety Guard (`SCRIPT_TARGET_URL`):** Standalone database scripts (`scripts/seed-db.ts`, `scripts/import-demo-catalog.ts`, `scripts/test-rpc.ts`) enforce a shared safety guard (`scripts/_guard.ts`) via `assertScriptTarget()`. Execution is refused unless `process.env.SCRIPT_TARGET_URL` is explicitly set and matches `process.env.NEXT_PUBLIC_SUPABASE_URL`. Before proceeding with any database mutation or call, the guard prints the target project hostname (never credentials or keys). In addition, `scripts/import-demo-catalog.ts` defaults to dry run, refuses execution in `production`, and requires `--apply --confirm-host=<hostname>` to execute writes.
-- **Port Conflicts:** The Playwright configuration automatically starts a dev server on port 3000 via `webServer: { command: 'npm run dev', url: 'http://localhost:3000', reuseExistingServer: !process.env.CI }`. Ensure port 3000 is available or already running the current commit.
+- **Port Conflicts & Proxy Environments:** The Playwright configuration automatically starts a dev server on port 3000 via `webServer: { command: 'npm run dev', url: 'http://localhost:3000', reuseExistingServer: !process.env.CI }`. Ensure port 3000 is available or already running the current commit. If `HTTP_PROXY` / `HTTPS_PROXY` is set in the shell, run Playwright with `NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 npm run test:e2e` so local health checks bypass the proxy.
 
 ## Observability & Error Monitoring
 

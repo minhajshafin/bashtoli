@@ -60,10 +60,10 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run build` | Build production Next.js application |
 | `npm run start` | Start production Next.js server |
 | `npm run lint` | Run ESLint |
-| `npm test` | Run Vitest unit tests (47 suites) |
+| `npm test` | Run Vitest unit tests (62 suites, 518 tests) |
 | `npm run test:watch` | Run Vitest in watch mode |
-| `npm run test:coverage` | Run Vitest with coverage report |
-| `npm run test:e2e` | Run Playwright E2E suite (19 tests across 9 specs; staging only, requires matching `E2E_SUPABASE_URL`) |
+| `npm run test:coverage` | Run Vitest with V8 coverage report (`@vitest/coverage-v8`) |
+| `npm run test:e2e` | Run Playwright E2E suite (21 tests across 10 specs; staging only, requires matching `E2E_SUPABASE_URL`) |
 | `npm run seed:demo` | Dry-run staging demo catalog importer (pass `-- --apply --confirm-host=<staging-host>` to write, or `-- --reset-demo` to remove) |
 
 To rebuild [`supabase/scripts/master-schema.sql`](./supabase/scripts/master-schema.sql) after adding new `008+` migrations, run:
@@ -100,6 +100,6 @@ Refer to [`docs/`](./docs) for detailed technical, operational, and testing docu
 | **[Database Schema & Migrations](./docs/database.md)** | Schema (`001–006` baseline + `007+` append-only migrations), master script, tables, RPCs, and RLS policies |
 | **[Setup & Deployment Guide](./docs/deployment.md)** | Local setup, Supabase Auth (Email OTP/SMTP), Upstash Redis, Vercel env vars, and release smoke tests |
 | **[Store Owner Guide & Runbook](./docs/admin-guide.md)** | Step-by-step operations manual for staff, visual CMS controls, and incident runbooks |
-| **[Testing & QA](./docs/testing.md)** | 47 Vitest unit test suites and 19 Playwright E2E regression tests (9 specs) |
+| **[Testing & QA](./docs/testing.md)** | 62 Vitest unit test suites (518 tests) and 21 Playwright E2E regression tests (10 specs) |
 | **[Demo Catalog Guide](./docs/demo-catalog.md)** | Demo catalog structure, placeholder generator, and staging seed procedures |
 | **[Decision Log & Open Items](./docs/open-items.md)** | Resolved architectural decisions, remaining refactors, accepted risks, and v1.1+ roadmap |
