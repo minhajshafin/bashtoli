@@ -3,8 +3,9 @@ import { z } from 'zod'
 export const promoteUserSchema = z.object({
   email: z
     .string()
-    .email('Please enter a valid email address.')
-    .transform((val) => val.trim().toLowerCase()),
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid email address.'),
 })
 
 export const demoteUserSchema = z.object({

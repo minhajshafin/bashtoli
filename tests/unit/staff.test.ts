@@ -60,13 +60,15 @@ describe('Staff validations & server actions', () => {
   })
 
   describe('staff validation schemas', () => {
-    it('normalizes email case in promoteUserSchema and validates UUID in demoteUserSchema', () => {
+    it('trims and normalizes email case before validating in promoteUserSchema and validates UUID in demoteUserSchema', () => {
       const p = promoteUserSchema.safeParse({ email: 'Staff@Example.COM' })
       expect(p.success).toBe(true)
       if (p.success) expect(p.data.email).toBe('staff@example.com')
 
-      // .email() runs before .transform(), so untrimmed whitespace is rejected
-      expect(promoteUserSchema.safeParse({ email: '  Staff@Example.COM ' }).success).toBe(false)
+      const trimmed = promoteUserSchema.safeParse({ email: '  Staff@Example.COM ' })
+      expect(trimmed.success).toBe(true)
+      if (trimmed.success) expect(trimmed.data.email).toBe('staff@example.com')
+
       expect(promoteUserSchema.safeParse({ email: 'not-email' }).success).toBe(false)
       expect(demoteUserSchema.safeParse({ userId: TARGET_ID }).success).toBe(true)
       expect(demoteUserSchema.safeParse({ userId: 'bad-id' }).success).toBe(false)

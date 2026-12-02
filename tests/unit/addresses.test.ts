@@ -43,7 +43,7 @@ describe('addressSchema & address server actions', () => {
   })
 
   describe('addressSchema', () => {
-    it('normalizes +8801 and 8801 phone formats to 01XXXXXXXXX and rejects spaced formats due to pre-transform regex', () => {
+    it('normalizes +8801, 8801, and spaced/hyphenated BD phone formats to 01XXXXXXXXX while rejecting non-digit letters', () => {
       const plusRes = addressSchema.safeParse({
         label: 'Home',
         full_address: 'House 12, Road 4, Dhanmondi, Dhaka',
@@ -70,9 +70,19 @@ describe('addressSchema & address server actions', () => {
       const spacedRes = addressSchema.safeParse({
         label: 'Home',
         full_address: 'House 12, Road 4, Dhanmondi, Dhaka',
-        phone: '+880 1712-345678',
+        phone: '(+880) 1712-345678',
       })
-      expect(spacedRes.success).toBe(false)
+      expect(spacedRes.success).toBe(true)
+      if (spacedRes.success) {
+        expect(spacedRes.data.phone).toBe('01712345678')
+      }
+
+      const alphaRes = addressSchema.safeParse({
+        label: 'Home',
+        full_address: 'House 12, Road 4, Dhanmondi, Dhaka',
+        phone: '017abc12345678',
+      })
+      expect(alphaRes.success).toBe(false)
     })
 
     it('rejects short labels, short addresses, and invalid BD phone prefixes', () => {

@@ -16,17 +16,11 @@ export const addressSchema = z.object({
     .transform((val) => val.trim()),
   phone: z
     .string()
-    .regex(/^(?:\+8801|8801|01)[3-9]\d{8}$/, {
+    .transform((val) =>
+      val.replace(/[\s()-]+/g, '').replace(/^(?:\+?880)(1[3-9]\d{8})$/, '0$1')
+    )
+    .refine((val) => /^01[3-9]\d{8}$/.test(val), {
       message: 'Please enter a valid Bangladeshi phone number (e.g. 01712345678)',
-    })
-    .transform((val) => {
-      let clean = val.replace(/\D/g, '')
-      if (clean.startsWith('8801')) {
-        clean = '01' + clean.slice(4)
-      } else if (clean.startsWith('+8801')) {
-        clean = '01' + clean.slice(5)
-      }
-      return clean
     }),
   is_default: z.boolean().default(false),
 })
