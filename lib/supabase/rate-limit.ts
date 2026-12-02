@@ -12,10 +12,12 @@
  *        UPSTASH_REDIS_REST_TOKEN=...
  *
  * Limits defined here:
- *   auth     — 10 requests / 60 s per IP (login, signup, forgot-password)
- *   order    — 5 requests / 60 s per IP  (guest order lookup)
- *   checkout — 5 requests / 60 s per IP  (order placement)
- *   search   — 30 requests / 60 s per IP (catalog product search)
+ *   auth       — 20 requests / 60 s per IP (login, signup, otp, password reset)
+ *   otp-verify — 5 attempts / 15 m per hashed email
+ *   otp-send   — 5 sends / 15 m per hashed email
+ *   order      — 5 requests / 60 s per IP  (guest order lookup)
+ *   checkout   — 5 requests / 60 s per IP  (order placement)
+ *   search     — 30 requests / 60 s per IP (catalog product search)
  */
 
 import { Ratelimit } from '@upstash/ratelimit'
@@ -99,20 +101,52 @@ function assertConfigured(): boolean {
 // ── Singleton limiters (created once, reused across requests) ─
 
 let authLimiter: Ratelimit | null = null
+let otpVerifyLimiter: Ratelimit | null = null
+let otpSendLimiter: Ratelimit | null = null
 let orderLimiter: Ratelimit | null = null
 let checkoutLimiter: Ratelimit | null = null
 let searchLimiter: Ratelimit | null = null
+
+async function hashIdentifier(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value.trim().toLowerCase())
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}
 
 function getAuthLimiter(): Ratelimit {
   if (!authLimiter) {
     authLimiter = new Ratelimit({
       redis: Redis.fromEnv(),
-      limiter: Ratelimit.slidingWindow(10, '60 s'),
+      limiter: Ratelimit.slidingWindow(20, '60 s'),
       prefix: 'rl:auth',
       analytics: false,
     })
   }
   return authLimiter
+}
+
+function getOtpVerifyLimiter(): Ratelimit {
+  if (!otpVerifyLimiter) {
+    otpVerifyLimiter = new Ratelimit({
+      redis: Redis.fromEnv(),
+      limiter: Ratelimit.slidingWindow(5, '15 m'),
+      prefix: 'rl:otp-verify',
+      analytics: false,
+    })
+  }
+  return otpVerifyLimiter
+}
+
+function getOtpSendLimiter(): Ratelimit {
+  if (!otpSendLimiter) {
+    otpSendLimiter = new Ratelimit({
+      redis: Redis.fromEnv(),
+      limiter: Ratelimit.slidingWindow(5, '15 m'),
+      prefix: 'rl:otp-send',
+      analytics: false,
+    })
+  }
+  return otpSendLimiter
 }
 
 function getOrderLimiter(): Ratelimit {
@@ -157,6 +191,25 @@ export type RateLimitResult =
   | { limited: false }
   | { limited: true; retryAfter: number }
 
+async function runLimiter(
+  getLimiter: () => Ratelimit,
+  key: string,
+  tag: string
+): Promise<RateLimitResult> {
+  if (!assertConfigured()) return { limited: false }
+
+  try {
+    const { success, reset } = await getLimiter().limit(key)
+    if (success) return { limited: false }
+    const retryAfter = Math.ceil((reset - Date.now()) / 1000)
+    return { limited: true, retryAfter }
+  } catch (err) {
+    // If Redis is unreachable, fail open so the site stays up
+    console.error(`[rate-limit] ${tag} limiter error:`, err)
+    return { limited: false }
+  }
+}
+
 /**
  * Check the auth rate limit for the given request or headers.
  * Returns `{ limited: false }` when Upstash is not configured (fail-open).
@@ -164,20 +217,27 @@ export type RateLimitResult =
 export async function checkAuthRateLimit(
   requestOrHeaders?: RateLimitTarget
 ): Promise<RateLimitResult> {
+  return runLimiter(getAuthLimiter, resolveIp(requestOrHeaders), 'Auth')
+}
+
+/**
+ * Check the per-email OTP verification rate limit (5 attempts / 15 minutes).
+ * Hashes the email with SHA-256 so raw PII is never stored in Redis keys.
+ */
+export async function checkOtpVerifyRateLimit(email: string): Promise<RateLimitResult> {
   if (!assertConfigured()) return { limited: false }
+  const hashedKey = await hashIdentifier(email)
+  return runLimiter(getOtpVerifyLimiter, hashedKey, 'OTP verify')
+}
 
-  const ip = resolveIp(requestOrHeaders)
-
-  try {
-    const { success, reset } = await getAuthLimiter().limit(ip)
-    if (success) return { limited: false }
-    const retryAfter = Math.ceil((reset - Date.now()) / 1000)
-    return { limited: true, retryAfter }
-  } catch (err) {
-    // If Redis is unreachable, fail open so the site stays up
-    console.error('[rate-limit] Auth limiter error:', err)
-    return { limited: false }
-  }
+/**
+ * Check the per-email OTP send/resend rate limit (5 sends / 15 minutes).
+ * Hashes the email with SHA-256 so raw PII is never stored in Redis keys.
+ */
+export async function checkOtpSendRateLimit(email: string): Promise<RateLimitResult> {
+  if (!assertConfigured()) return { limited: false }
+  const hashedKey = await hashIdentifier(email)
+  return runLimiter(getOtpSendLimiter, hashedKey, 'OTP send')
 }
 
 /**

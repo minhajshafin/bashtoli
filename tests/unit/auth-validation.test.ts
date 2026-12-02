@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
   loginSchema,
   signupSchema,
+  otpTokenSchema,
+  verifyEmailOtpSchema,
+  resendEmailOtpSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
 } from '@/lib/validations/auth'
@@ -157,6 +160,44 @@ describe('Auth Validation Schemas', () => {
           'Password must be at least 8 characters long'
         )
       }
+    })
+  })
+
+  describe('otpTokenSchema & verifyEmailOtpSchema', () => {
+    it('accepts 6- to 8-digit codes and strips whitespace/hyphens', () => {
+      const res6 = otpTokenSchema.safeParse('123456')
+      expect(res6.success).toBe(true)
+      if (res6.success) expect(res6.data).toBe('123456')
+
+      const resFormatted = otpTokenSchema.safeParse('123 456-78')
+      expect(resFormatted.success).toBe(true)
+      if (resFormatted.success) expect(resFormatted.data).toBe('12345678')
+    })
+
+    it('rejects non-numeric, short, or overly long OTP codes', () => {
+      expect(otpTokenSchema.safeParse('12345').success).toBe(false)
+      expect(otpTokenSchema.safeParse('123456789').success).toBe(false)
+      expect(otpTokenSchema.safeParse('12ab56').success).toBe(false)
+    })
+
+    it('validates and normalizes email + OTP pairs', () => {
+      const res = verifyEmailOtpSchema.safeParse({
+        email: '  Customer@Example.COM ',
+        token: '042 918',
+      })
+      expect(res.success).toBe(true)
+      if (res.success) {
+        expect(res.data.email).toBe('customer@example.com')
+        expect(res.data.token).toBe('042918')
+      }
+    })
+
+    it('validates resendEmailOtpSchema', () => {
+      const valid = resendEmailOtpSchema.safeParse({ email: ' User@Example.com ' })
+      expect(valid.success).toBe(true)
+      if (valid.success) expect(valid.data.email).toBe('user@example.com')
+
+      expect(resendEmailOtpSchema.safeParse({ email: 'bad' }).success).toBe(false)
     })
   })
 })

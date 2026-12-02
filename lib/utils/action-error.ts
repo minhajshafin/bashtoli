@@ -190,3 +190,49 @@ export function mapAuthError(
 
   return fallbackMessage
 }
+
+/**
+ * Maps Supabase Auth OTP verification/resend errors to user-friendly messages
+ * without exposing raw upstream details.
+ */
+export function mapOtpError(
+  error: unknown,
+  fallbackMessage: string = 'Invalid or expired verification code. Please check the code or request a new one.'
+): string {
+  logSafeError('auth:otp', error)
+
+  const code = (error as { code?: unknown })?.code
+  const message = (error as { message?: unknown })?.message
+  const status = (error as { status?: unknown })?.status
+
+  if (code === 'over_email_send_rate_limit' || status === 429) {
+    return 'Email rate limit exceeded. Please wait a minute before requesting another code.'
+  }
+
+  if (code === 'over_request_rate_limit') {
+    return 'Too many verification attempts. Please wait a few minutes and try again.'
+  }
+
+  if (code === 'otp_expired' || code === 'flow_state_expired') {
+    return 'This verification code has expired. Please request a new code.'
+  }
+
+  if (code === 'otp_disabled') {
+    return 'Email verification codes are currently unavailable.'
+  }
+
+  if (typeof message === 'string') {
+    const lower = message.toLowerCase()
+    if (lower.includes('rate limit')) {
+      return 'Too many attempts. Please wait a moment before trying again.'
+    }
+    if (lower.includes('expired')) {
+      return 'This verification code has expired. Please request a new code.'
+    }
+    if (lower.includes('invalid') || lower.includes('token')) {
+      return 'Invalid verification code. Please check the digits and try again.'
+    }
+  }
+
+  return fallbackMessage
+}

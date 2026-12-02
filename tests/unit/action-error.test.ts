@@ -4,6 +4,7 @@ import {
   mapCheckoutError,
   mapCancelOrderError,
   mapAuthError,
+  mapOtpError,
   extractSafeErrorInfo,
 } from '@/lib/utils/action-error'
 
@@ -192,6 +193,39 @@ describe('lib/utils/action-error.ts', () => {
 
       const res3 = mapAuthError({ code: 'unknown_code' }, 'Custom fallback')
       expect(res3).toBe('Custom fallback')
+
+      consoleSpy.mockRestore()
+    })
+  })
+
+  describe('mapOtpError', () => {
+    it('maps OTP expiry, rate-limit, disabled, and invalid token errors cleanly', () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      expect(mapOtpError({ code: 'otp_expired' })).toBe(
+        'This verification code has expired. Please request a new code.'
+      )
+      expect(mapOtpError({ code: 'flow_state_expired' })).toBe(
+        'This verification code has expired. Please request a new code.'
+      )
+      expect(mapOtpError({ code: 'over_request_rate_limit' })).toBe(
+        'Too many verification attempts. Please wait a few minutes and try again.'
+      )
+      expect(mapOtpError({ code: 'over_email_send_rate_limit', status: 429 })).toBe(
+        'Email rate limit exceeded. Please wait a minute before requesting another code.'
+      )
+      expect(mapOtpError({ code: 'otp_disabled' })).toBe(
+        'Email verification codes are currently unavailable.'
+      )
+      expect(mapOtpError({ message: 'Token has expired or is invalid' })).toBe(
+        'This verification code has expired. Please request a new code.'
+      )
+      expect(mapOtpError({ message: 'Invalid OTP token' })).toBe(
+        'Invalid verification code. Please check the digits and try again.'
+      )
+      expect(mapOtpError({ code: 'other' }, 'Custom OTP fallback')).toBe(
+        'Custom OTP fallback'
+      )
 
       consoleSpy.mockRestore()
     })

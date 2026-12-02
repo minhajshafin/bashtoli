@@ -18,15 +18,15 @@ This checklist tracks the operational, infrastructure, security, and verificatio
 ## 2. Supabase Auth & Email Settings
 
 - [ ] **Email Confirmations Enabled**: In Supabase Dashboard -> **Authentication** -> **Providers** -> **Email**, verify **"Confirm email"** is turned ON.
-- [ ] **Email Templates Configuration (Cross-Device & Password Reset)**:
-  - In Supabase Dashboard -> **Authentication** -> **Email Templates**, the callback route (`/api/auth/callback`) supports both standard hash fragments (`{{ .ConfirmationURL }}`) and query-based token hashes (`{{ .TokenHash }}`).
+- [ ] **Email Templates Configuration (Email OTP Codes)**:
+  - In Supabase Dashboard -> **Authentication** -> **Email Templates**, configure **Confirm signup** and **Reset Password** to display the numeric OTP code (`{{ .Token }}`) rather than a confirmation/reset link (works across browsers/devices and is immune to email link scanners).
   - **Confirm signup** recommended template:
-    `<a href="{{ .SiteURL }}/api/auth/callback?token_hash={{ .TokenHash }}&type=email&redirectTo=/account">Confirm Email</a>`
+    `<p>Your Bashtoli verification code is: <strong>{{ .Token }}</strong></p>`
   - **Reset Password** recommended template:
-    `<a href="{{ .SiteURL }}/api/auth/callback?token_hash={{ .TokenHash }}&type=recovery&redirectTo=/reset-password">Reset Password</a>`
-- [ ] **Site URL & Redirect URLs**:
-  - Set **Site URL** to the production domain (e.g. `https://bashtoli.com`).
-  - Add production and preview redirect URLs with wildcard query matching under **Redirect URLs** (e.g. `https://bashtoli.com/api/auth/callback**` and `https://*.vercel.app/api/auth/callback**`) so `?redirectTo=...` parameters are preserved.
+    `<p>Your Bashtoli password reset code is: <strong>{{ .Token }}</strong></p>`
+  - *(Legacy note: `/api/auth/callback` remains active for backward compatibility with any in-flight link emails if `Redirect URLs` includes `https://bashtoli.com/api/auth/callback**` and `https://*.vercel.app/api/auth/callback**`.)*
+- [ ] **OTP Expiry & Length**:
+  - Under **Authentication** -> **Providers** -> **Email**, keep Email OTP length at 6–8 digits and consider shortening OTP expiry (e.g. `900` seconds / 15 minutes).
 - [ ] **Leaked Password Protection**: Enable leaked-password protection (HaveIBeenPwned integration) under Supabase Auth security settings if supported by the project tier.
 - [ ] **Custom SMTP Configuration**:
   - Configure custom SMTP in Supabase Auth settings to send auth confirmation and password-reset emails through Resend SMTP.

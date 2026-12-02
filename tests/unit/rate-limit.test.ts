@@ -3,6 +3,8 @@ import {
   getClientIpFromHeaders,
   getClientIp,
   checkAuthRateLimit,
+  checkOtpVerifyRateLimit,
+  checkOtpSendRateLimit,
   checkOrderLookupRateLimit,
   checkCheckoutRateLimit,
   checkSearchRateLimit,
@@ -251,6 +253,34 @@ describe('Rate Limiting & Security Hardening (lib/supabase/rate-limit.ts)', () =
       const res = await checkSearchRateLimit(req)
       expect(res).toEqual({ limited: false })
       consoleSpy.mockRestore()
+    })
+
+    it('hashes email identifiers for per-email OTP verify and send limits without exposing raw PII', async () => {
+      mockLimit.mockResolvedValueOnce({
+        success: true,
+        limit: 5,
+        remaining: 4,
+        reset: Date.now() + 900_000,
+      })
+
+      const verifyRes = await checkOtpVerifyRateLimit('Customer@Example.com')
+      expect(verifyRes).toEqual({ limited: false })
+      expect(mockLimit).toHaveBeenCalledTimes(1)
+      const verifyKey = mockLimit.mock.calls[0][0] as string
+      expect(verifyKey).toMatch(/^[a-f0-9]{64}$/)
+      expect(verifyKey).not.toContain('customer')
+
+      mockLimit.mockResolvedValueOnce({
+        success: false,
+        limit: 5,
+        remaining: 0,
+        reset: Date.now() + 60_000,
+      })
+
+      const sendRes = await checkOtpSendRateLimit('customer@example.com')
+      expect(sendRes.limited).toBe(true)
+      const sendKey = mockLimit.mock.calls[1][0] as string
+      expect(sendKey).toBe(verifyKey)
     })
   })
 })

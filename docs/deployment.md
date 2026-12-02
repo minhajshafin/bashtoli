@@ -129,7 +129,9 @@ Distributed rate limiting is enforced in `proxy.ts` (Next.js Edge middleware) an
 
 | Key Prefix | Target Route / Action | Sliding Window Limit | Action on Exceeded |
 |---|---|---|---|
-| `rl:auth` | `/login`, `/signup`, `/forgot-password`, `/reset-password` | **10 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
+| `rl:auth` | `/login`, `/signup`, `/forgot-password`, `/reset-password` | **20 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
+| `rl:otp-verify` | Signup & recovery OTP verification actions | **5 attempts / 15 minutes** per hashed email | Friendly throttle error in UI |
+| `rl:otp-send` | Signup & recovery OTP send/resend actions | **5 sends / 15 minutes** per hashed email | Friendly throttle error in UI |
 | `rl:order` | `/order/lookup`, `/order/:orderNumber` | **5 requests / 60 seconds** per IP | HTTP 429 + `Retry-After` header |
 | `rl:checkout` | `createOrderAction` (COD checkout submission) | **5 requests / 60 seconds** per IP | Friendly error toast in checkout UI |
 
