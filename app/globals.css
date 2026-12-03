@@ -872,16 +872,26 @@ input[type="search"]::-webkit-search-results-decoration {
    ========================================================================== */
 :root:has(.admin-theme) {
   color-scheme: light dark;
+  background-color: var(--adm-bg);
+  overscroll-behavior: none;
+  scrollbar-color: var(--adm-scroll-thumb) var(--adm-scroll-track);
 }
 
 :root[data-admin-theme="light"]:has(.admin-theme) {
-  color-scheme: light;
+  color-scheme: only light;
 }
 
 :root[data-admin-theme="dark"]:has(.admin-theme) {
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 
+body:has(.admin-theme) {
+  background: var(--adm-bg);
+  color: var(--adm-fg);
+  overscroll-behavior: none;
+}
+
+:root:has(.admin-theme),
 .admin-theme {
   color-scheme: light dark;
 
@@ -940,6 +950,7 @@ input[type="search"]::-webkit-search-results-decoration {
 
 /* Native light-dark() adaptive tokens (Chrome 123+, Firefox 120+, Safari 17.5+) */
 @supports (color: light-dark(white, black)) {
+  :root:has(.admin-theme),
   .admin-theme {
     --adm-bg: light-dark(#f7f8f9, #101315);
     --adm-surface: light-dark(#fcfcfd, #171b1e);
@@ -984,6 +995,7 @@ input[type="search"]::-webkit-search-results-decoration {
 /* Fallback for older engines lacking light-dark() */
 @supports not (color: light-dark(white, black)) {
   @media (prefers-color-scheme: dark) {
+    :root:not([data-admin-theme="light"]):has(.admin-theme),
     :root:not([data-admin-theme="light"]) .admin-theme {
       --adm-bg: #101315;
       --adm-surface: #171b1e;
@@ -1019,6 +1031,7 @@ input[type="search"]::-webkit-search-results-decoration {
     }
   }
 
+  :root[data-admin-theme="dark"]:has(.admin-theme),
   :root[data-admin-theme="dark"] .admin-theme {
     --adm-bg: #101315;
     --adm-surface: #171b1e;
@@ -1051,6 +1064,16 @@ input[type="search"]::-webkit-search-results-decoration {
     --adm-scroll-track: #171b1e;
     --adm-scroll-thumb: #6e7884;
     --adm-backdrop: rgba(4, 6, 8, 0.72);
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  :root:has(.admin-theme)::-webkit-scrollbar-track {
+    background: var(--adm-scroll-track);
+  }
+
+  :root:has(.admin-theme)::-webkit-scrollbar-thumb {
+    background: var(--adm-scroll-thumb);
   }
 }
 

@@ -45,6 +45,10 @@ describe('Admin Sidebar & Mobile Native Drawer', () => {
 
     const dashLink = screen.getByRole('link', { name: 'Dashboard' })
     expect(dashLink).toHaveAttribute('aria-current', 'page')
+
+    const nav = screen.getByRole('navigation', { name: 'Admin Sections' })
+    expect(nav.className).toContain('relative')
+    expect(nav.className).toContain('overscroll-y-contain')
   })
 
   it('renders native <dialog> drawer on mobile viewports and opens via toggle-sidebar event', () => {
