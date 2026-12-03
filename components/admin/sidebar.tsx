@@ -153,7 +153,7 @@ function SidebarNavContent({
       </div>
 
       {/* Navigation Sections */}
-      <nav aria-label="Admin Sections" className="flex-1 space-y-5 overflow-y-auto px-3.5 py-5">
+      <nav aria-label="Admin Sections" className="relative flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-3.5 py-5">
         {NAV_GROUPS.map((group) => (
           <div key={group.title} className="space-y-1">
             <p className="px-3 text-[11px] font-medium text-adm-muted">
