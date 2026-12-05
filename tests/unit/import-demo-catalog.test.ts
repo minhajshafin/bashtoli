@@ -257,6 +257,91 @@ describe('Demo Catalog Importer & Placeholder Generator', () => {
       expect(mockSupabase.from).not.toHaveBeenCalled()
       expect(mockSupabase.storage.from).not.toHaveBeenCalled()
     })
+
+    it('supports --no-images flag by skipping image generation, storage uploads, and hero slides', async () => {
+      expect(parseArgs(['--apply', '--no-images'])).toEqual({
+        apply: true,
+        confirmHost: null,
+        resetDemo: false,
+        noImages: true,
+      })
+
+      const plan = buildDemoPlan(catalog, true)
+      expect(plan.categoriesCount).toBe(8)
+      expect(plan.productsCount).toBe(50)
+      expect(plan.heroSlidesCount).toBe(0)
+      expect(plan.imagesToGenerate.total).toBe(0)
+      expect(plan.sampleStoragePaths).toEqual([])
+
+      const storageUploadSpy = vi.fn()
+      const heroInsertSpy = vi.fn()
+      const categoryUpsertSpy = vi.fn(() => ({
+        select: vi.fn(() => ({
+          single: vi.fn().mockResolvedValue({ data: { id: 'cat-1', slug: 'c' }, error: null }),
+        })),
+      }))
+      const productUpsertSpy = vi.fn(() => ({
+        select: vi.fn(() => ({
+          single: vi.fn().mockResolvedValue({ data: { id: 'prod-1', slug: 'p' }, error: null }),
+        })),
+      }))
+
+      const mockSupabase = {
+        from: vi.fn((table: string) => {
+          if (table === 'categories') {
+            return { upsert: categoryUpsertSpy }
+          }
+          if (table === 'hero_slides') {
+            return { insert: heroInsertSpy }
+          }
+          if (table === 'products') {
+            return { upsert: productUpsertSpy }
+          }
+          return {
+            upsert: vi.fn().mockResolvedValue({ error: null }),
+            insert: vi.fn(() => ({
+              select: vi.fn(() => ({
+                single: vi.fn().mockResolvedValue({ data: { id: 'row-1' }, error: null }),
+              })),
+            })),
+            update: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
+            delete: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
+            select: vi.fn(() => ({
+              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+            })),
+          }
+        }),
+        storage: {
+          from: vi.fn(() => ({
+            upload: storageUploadSpy,
+          })),
+        },
+      } as unknown as SupabaseClient
+
+      await executeImport({
+        supabase: mockSupabase,
+        catalog: {
+          ...catalog,
+          categories: catalog.categories.slice(0, 1),
+          products: [
+            {
+              ...catalog.products[0],
+              category_slug: catalog.categories[0].slug,
+            },
+          ],
+        },
+        supabaseUrl: 'https://staging.supabase.co',
+        dryRun: false,
+        noImages: true,
+      })
+
+      expect(storageUploadSpy).not.toHaveBeenCalled()
+      expect(heroInsertSpy).not.toHaveBeenCalled()
+      expect(categoryUpsertSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ image_url: null }),
+        { onConflict: 'slug' }
+      )
+    })
   })
 
   describe('4. CLI Arguments & Safety Flags', () => {

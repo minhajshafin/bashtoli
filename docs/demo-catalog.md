@@ -99,6 +99,14 @@ SCRIPT_TARGET_URL="https://<staging-ref>.supabase.co" \
 npm run seed:demo -- --apply --confirm-host=<staging-ref>.supabase.co
 ```
 
+### Apply Without Placeholder Images (`--no-images`)
+Seed demo categories, products, and variants **without** generating or uploading placeholder images (leaves `product_images` empty, `categories.image_url` `null`, and skips `hero_slides` since hero slides require an `image_url`):
+
+```bash
+SCRIPT_TARGET_URL="https://<staging-ref>.supabase.co" \
+npm run seed:demo -- --no-images --apply --confirm-host=<staging-ref>.supabase.co
+```
+
 ---
 
 ## 5. Resetting Demo Data

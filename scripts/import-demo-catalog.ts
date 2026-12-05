@@ -86,6 +86,7 @@ export interface ParsedArgs {
   apply: boolean
   confirmHost: string | null
   resetDemo: boolean
+  noImages: boolean
 }
 
 // ============================================================================
@@ -308,6 +309,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let apply = false
   let confirmHost: string | null = null
   let resetDemo = false
+  let noImages = false
 
   for (const arg of argv) {
     if (arg === '--apply') {
@@ -316,10 +318,12 @@ export function parseArgs(argv: string[]): ParsedArgs {
       confirmHost = arg.substring('--confirm-host='.length).trim()
     } else if (arg === '--reset-demo') {
       resetDemo = true
+    } else if (arg === '--no-images') {
+      noImages = true
     }
   }
 
-  return { apply, confirmHost, resetDemo }
+  return { apply, confirmHost, resetDemo, noImages }
 }
 
 export interface DemoPlan {
@@ -336,7 +340,24 @@ export interface DemoPlan {
   sampleStoragePaths: string[]
 }
 
-export function buildDemoPlan(catalog: DemoCatalog): DemoPlan {
+export function buildDemoPlan(catalog: DemoCatalog, noImages = false): DemoPlan {
+  if (noImages) {
+    const variantsCount = catalog.products.reduce((sum, prod) => sum + prod.variants.length, 0)
+    return {
+      categoriesCount: catalog.categories.length,
+      productsCount: catalog.products.length,
+      variantsCount,
+      heroSlidesCount: 0,
+      imagesToGenerate: {
+        categoryImages: 0,
+        productImages: 0,
+        heroImages: 0,
+        total: 0,
+      },
+      sampleStoragePaths: [],
+    }
+  }
+
   const categoryImages = catalog.categories.length
   const heroImages = catalog.hero_slides.length
   let productImages = 0
@@ -389,13 +410,15 @@ export async function executeImport({
   catalog,
   supabaseUrl,
   dryRun,
+  noImages = false,
 }: {
   supabase: SupabaseClient
   catalog: DemoCatalog
   supabaseUrl: string
   dryRun: boolean
+  noImages?: boolean
 }) {
-  const plan = buildDemoPlan(catalog)
+  const plan = buildDemoPlan(catalog, noImages)
 
   if (dryRun) {
     console.log('[DRY RUN] Plan summary:')
@@ -419,19 +442,23 @@ export async function executeImport({
   const categoryIdMap = new Map<string, string>()
 
   for (const cat of catalog.categories) {
-    const storagePath = `demo/categories/${cat.slug}.webp`
-    const svg = generateCategorySvg({ name: cat.name, colorToken: cat.color_token })
-    const buffer = await generateWebpBuffer(svg)
+    let imageUrl: string | null = null
 
-    const { error: uploadError } = await supabase.storage
-      .from('product-images')
-      .upload(storagePath, buffer, { contentType: 'image/webp', upsert: true })
+    if (!noImages) {
+      const storagePath = `demo/categories/${cat.slug}.webp`
+      const svg = generateCategorySvg({ name: cat.name, colorToken: cat.color_token })
+      const buffer = await generateWebpBuffer(svg)
 
-    if (uploadError) {
-      console.warn(`[Categories] Storage upload warning for ${storagePath}: ${uploadError.message}`)
+      const { error: uploadError } = await supabase.storage
+        .from('product-images')
+        .upload(storagePath, buffer, { contentType: 'image/webp', upsert: true })
+
+      if (uploadError) {
+        console.warn(`[Categories] Storage upload warning for ${storagePath}: ${uploadError.message}`)
+      }
+
+      imageUrl = `${supabaseUrl}/storage/v1/object/public/product-images/${storagePath}`
     }
-
-    const imageUrl = `${supabaseUrl}/storage/v1/object/public/product-images/${storagePath}`
 
     const { data: upsertedCat, error: catError } = await supabase
       .from('categories')
@@ -457,8 +484,12 @@ export async function executeImport({
   }
 
   // 2. Process Hero Slides
-  console.log(`[Hero Slides] Processing ${catalog.hero_slides.length} slides...`)
-  for (const slide of catalog.hero_slides) {
+  if (noImages) {
+    console.log('[Hero Slides] Skipping hero slides (--no-images: hero_slides require an image_url).')
+  } else {
+    console.log(`[Hero Slides] Processing ${catalog.hero_slides.length} slides...`)
+  }
+  for (const slide of noImages ? [] : catalog.hero_slides) {
     const slideSlug = slide.badge_text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -563,7 +594,7 @@ export async function executeImport({
       // 3.2 Product Images
       await supabase.from('product_images').delete().eq('product_id', productId)
 
-      if (prod.image_slots > 0) {
+      if (!noImages && prod.image_slots > 0) {
         const imageInserts = []
         for (let slot = 0; slot < prod.image_slots; slot++) {
           const storagePath = `demo/products/${prod.slug}-${slot}.webp`
@@ -819,7 +850,7 @@ export async function main() {
     throw new Error('Safety check failed: Demo catalog importer must NEVER run in production.')
   }
 
-  const { apply, confirmHost, resetDemo } = parseArgs(process.argv.slice(2))
+  const { apply, confirmHost, resetDemo, noImages } = parseArgs(process.argv.slice(2))
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const secretKey = process.env.SUPABASE_SECRET_KEY
@@ -852,7 +883,7 @@ export async function main() {
   if (resetDemo) {
     await executeReset({ supabase, catalog, dryRun: !apply })
   } else {
-    await executeImport({ supabase, catalog, supabaseUrl, dryRun: !apply })
+    await executeImport({ supabase, catalog, supabaseUrl, dryRun: !apply, noImages })
   }
 }
 
