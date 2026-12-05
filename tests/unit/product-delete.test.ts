@@ -21,6 +21,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
+  updateTag: vi.fn(),
 }))
 
 import { deleteProduct } from '@/lib/actions/product-delete'

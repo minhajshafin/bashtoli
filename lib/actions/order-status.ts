@@ -5,7 +5,7 @@ import { orderStatusSchema } from '@/lib/validations/order-status'
 import { resend } from '@/lib/email/resend'
 import { OrderStatusUpdateEmail } from '@/lib/email/templates/order-status-update'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
-import { revalidatePath, revalidateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import React from 'react'
 
 type StatusType = 'pending' | 'confirmed' | 'shipped' | 'out_for_delivery' | 'delivered' | 'cancelled'
@@ -136,9 +136,9 @@ export async function updateOrderStatusAction(
         }
       }
 
-      revalidateTag('products', 'max')
-      revalidateTag('featured-products', 'max')
-      revalidateTag('categories', 'max')
+      updateTag('products')
+      updateTag('featured-products')
+      updateTag('categories')
       revalidatePath('/products')
       revalidatePath('/')
       revalidatePath('/admin')

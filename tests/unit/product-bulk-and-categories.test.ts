@@ -5,6 +5,7 @@ const mockFrom = vi.fn()
 const mockStorageFrom = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
+const mockUpdateTag = vi.fn()
 const mockRedirect = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`)
 })
@@ -22,6 +23,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
   revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+  updateTag: (...args: unknown[]) => mockUpdateTag(...args),
 }))
 
 vi.mock('next/navigation', () => ({

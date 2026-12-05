@@ -1,7 +1,8 @@
 'use client'
 
-import React, { useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ProductCard } from '@/components/storefront/product-card'
 import type { ProductWithDetails } from '@/lib/queries/products'
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '@/lib/constants/low-stock'
@@ -13,7 +14,44 @@ export function ProductCarousel({
   products: ProductWithDetails[]
   lowStockThreshold?: number
 }) {
+  const router = useRouter()
   const trackRef = useRef<HTMLDivElement>(null)
+  const hiddenAtRef = useRef<number | null>(null)
+  const tabHiddenAtRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (hiddenAtRef.current !== null && Date.now() - hiddenAtRef.current >= 50) {
+      hiddenAtRef.current = null
+      router.refresh()
+    }
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        router.refresh()
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        tabHiddenAtRef.current = Date.now()
+      } else if (
+        document.visibilityState === 'visible' &&
+        tabHiddenAtRef.current !== null &&
+        Date.now() - tabHiddenAtRef.current >= 1000
+      ) {
+        tabHiddenAtRef.current = null
+        router.refresh()
+      }
+    }
+
+    window.addEventListener('pageshow', handlePageShow)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      hiddenAtRef.current = Date.now()
+    }
+  }, [router])
 
   if (!products || products.length === 0) return null
 

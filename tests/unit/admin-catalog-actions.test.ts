@@ -4,6 +4,7 @@ const mockFrom = vi.fn()
 const mockAssertStaffOrAdmin = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
+const mockUpdateTag = vi.fn()
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
@@ -18,6 +19,7 @@ vi.mock('@/lib/actions/admin-guard', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: (path: string) => mockRevalidatePath(path),
   revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+  updateTag: (...args: unknown[]) => mockUpdateTag(...args),
 }))
 
 import {
@@ -207,8 +209,8 @@ describe('Admin catalog actions (categories, product status, variants)', () => {
       )
       expect(mockEq).toHaveBeenCalledWith('id', PROD_ID)
       expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/products')
-      expect(mockRevalidateTag).toHaveBeenCalledWith('products', 'max')
-      expect(mockRevalidateTag).toHaveBeenCalledWith('featured-products', 'max')
+      expect(mockUpdateTag).toHaveBeenCalledWith('products')
+      expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
 
       mockFrom.mockReturnValueOnce({
         update: () => ({
@@ -229,7 +231,7 @@ describe('Admin catalog actions (categories, product status, variants)', () => {
       expect(mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ featured: true, updated_at: expect.any(String) })
       )
-      expect(mockRevalidateTag).toHaveBeenCalledWith('featured-products', 'max')
+      expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
     })
   })
 
@@ -343,7 +345,8 @@ describe('Admin catalog actions (categories, product status, variants)', () => {
       expect(mockDeleteVariantsIn).toHaveBeenCalledWith('id', [VAR_UNUSED_ID])
       expect(mockRevalidatePath).toHaveBeenCalledWith(`/admin/products/${PROD_ID}`)
       expect(mockRevalidatePath).toHaveBeenCalledWith('/products/field-notebook')
-      expect(mockRevalidateTag).toHaveBeenCalledWith('products', 'max')
+      expect(mockUpdateTag).toHaveBeenCalledWith('products')
+      expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
     })
 
     it('returns descriptive error when product is not found', async () => {

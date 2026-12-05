@@ -384,7 +384,7 @@ export const getFeaturedProducts = unstable_cache(
   },
   ['storefront-featured-products'],
   {
-    tags: ['featured-products'],
+    tags: ['featured-products', 'products'],
     revalidate: 900,
   },
 )

@@ -1,6 +1,6 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import {
   productImageInsertSchema,
@@ -80,8 +80,8 @@ export async function addProductImage(
   }
 
   revalidatePath(`${PRODUCTS_PATH}/${productId}`)
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  updateTag('products')
+  updateTag('featured-products')
   return { error: null }
 }
 
@@ -129,8 +129,8 @@ export async function updateProductImageAlt(
   }
 
   revalidatePath(`${PRODUCTS_PATH}/${current.product_id}`)
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  updateTag('products')
+  updateTag('featured-products')
   return { error: null }
 }
 
@@ -182,8 +182,8 @@ export async function deleteProductImage(
   }
 
   revalidatePath(`${PRODUCTS_PATH}/${image.product_id}`)
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  updateTag('products')
+  updateTag('featured-products')
   return { error: null }
 }
 
@@ -257,8 +257,8 @@ export async function saveProductImageOrder(
   if (productId) {
     revalidatePath(`${PRODUCTS_PATH}/${productId}`)
   }
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  updateTag('products')
+  updateTag('featured-products')
 
   return { error: null }
 }

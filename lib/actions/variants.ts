@@ -1,6 +1,5 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import {
   productOptionsSchema,
@@ -8,13 +7,12 @@ import {
 import { generateOptionCombinations } from '@/lib/utils/generate-variants'
 import type { Database } from '@/lib/supabase/database.types'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
+import { revalidateProductCatalog } from '@/lib/actions/product-helpers'
 
 type OptionInput = {
   name: string
   values: string[]
 }
-
-const PRODUCTS_PATH = '/admin/products'
 
 /**
  * Checks if two flat JSON option value records are equivalent.
@@ -223,16 +221,10 @@ export async function saveProductOptionsAndValues(
     .eq('id', productId)
     .maybeSingle()
 
-  revalidatePath('/admin')
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath(`${PRODUCTS_PATH}/${productId}`)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
-  if (prod?.slug) {
-    revalidatePath(`/products/${prod.slug}`)
-  }
+  revalidateProductCatalog({
+    productId,
+    slugs: prod?.slug ? [prod.slug] : [],
+  })
   return { error: null }
 }
 

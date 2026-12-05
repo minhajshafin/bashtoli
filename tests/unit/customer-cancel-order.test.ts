@@ -4,6 +4,7 @@ const mockGetUser = vi.fn()
 const mockRpc = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
+const mockUpdateTag = vi.fn()
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(() =>
@@ -19,6 +20,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: (path: string) => mockRevalidatePath(path),
   revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+  updateTag: (...args: unknown[]) => mockUpdateTag(...args),
 }))
 
 import { customerCancelOrderAction } from '@/lib/actions/customer-cancel-order'
@@ -51,7 +53,8 @@ describe('customerCancelOrderAction', () => {
     expect(mockRpc).toHaveBeenCalledWith('cancel_order', {
       p_order_id: 'test-order-id',
     })
-    expect(mockRevalidateTag).toHaveBeenCalledWith('products', 'max')
+    expect(mockUpdateTag).toHaveBeenCalledWith('products')
+    expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/account/orders')
   })
 

@@ -1,4 +1,4 @@
-import { revalidatePath, revalidateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { extractProductImageStoragePath } from '@/lib/utils/storage-path'
 
 const ADMIN_PRODUCTS_PATH = '/admin/products'
@@ -40,8 +40,8 @@ export function revalidateProductCatalog(options?: {
   }
   if (options?.includeCategories) {
     revalidatePath(ADMIN_CATEGORIES_PATH)
-    revalidateTag('categories', 'max')
-    revalidateTag('category-collage', 'max')
+    updateTag('categories')
+    updateTag('category-collage')
   }
   revalidatePath('/')
   revalidatePath('/products')
@@ -50,6 +50,6 @@ export function revalidateProductCatalog(options?: {
       revalidatePath(`/products/${slug}`)
     }
   }
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  updateTag('products')
+  updateTag('featured-products')
 }

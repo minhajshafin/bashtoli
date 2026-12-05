@@ -6,7 +6,7 @@ import type { CartItem } from '@/lib/cart/guest-cart'
 import { sendOrderEmails } from '@/lib/email/resend'
 import { headers } from 'next/headers'
 import { checkCheckoutRateLimit } from '@/lib/supabase/rate-limit'
-import { revalidatePath, revalidateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { mapCheckoutError, sanitizeActionError } from '@/lib/utils/action-error'
 
 export type CheckoutActionState = {
@@ -175,9 +175,9 @@ export async function submitCheckout(
     )
   )
 
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
-  revalidateTag('categories', 'max')
+  updateTag('products')
+  updateTag('featured-products')
+  updateTag('categories')
   revalidatePath('/products')
   revalidatePath('/')
   revalidatePath('/admin')

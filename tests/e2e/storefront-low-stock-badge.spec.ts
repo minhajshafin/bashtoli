@@ -14,6 +14,7 @@ test.describe('Storefront Low Stock Badge', () => {
 
   test('alerts customers with Only N left badge on low-stock cards & PDP, stays hidden on healthy stock, and clears after restock', async ({
     page,
+    context,
   }) => {
     const suffix = Date.now().toString().slice(-6)
     const adminEmail = `e2e-admin-sf-low-${suffix}@example.com`
@@ -37,6 +38,7 @@ test.describe('Storefront Low Stock Badge', () => {
           slug: lowSlug,
           base_price: 220,
           active: true,
+          featured: true,
         })
         .select('id')
         .single()
@@ -116,18 +118,46 @@ test.describe('Storefront Low Stock Badge', () => {
       await expect(mainArea.getByText(/left in stock/i)).toHaveCount(0)
       await expect(mainArea.getByText(/available\)/i)).toHaveCount(0)
 
-      // 3. Restock via admin studio to 12 units -> verifies cache invalidation removes storefront badge
+      // 3. Restock via admin studio -> verifies immediate homepage, PDP & catalog invalidation + goBack refresh
       await loginViaUI(page, admin.email, admin.password)
       await page.goto(`/admin/products/${lowProd.id}`)
       const stockInput = page.getByLabel('Stock quantity for A5')
       const saveVariantBtn = page.getByRole('button', { name: 'Save Variant Changes' })
 
+      // Populate featured cache cleanly at stock=4, warm `/` in a storefront tab, and move forward to `/products`
       await expect(async () => {
-        await stockInput.fill('12')
+        await stockInput.fill('4')
         await expect(saveVariantBtn).toBeEnabled()
       }).toPass({ timeout: 10000 })
       await saveVariantBtn.click()
       await expect(page.getByRole('status')).toContainText('Variants updated.', { timeout: 15000 })
+
+      const storeTab = await context.newPage()
+      try {
+        await storeTab.setViewportSize({ width: 1280, height: 800 })
+        await storeTab.goto('/')
+        const homeCard = storeTab
+          .locator(`.carousel-card-item:has-text("${lowName}") >> visible=true`)
+        await expect(homeCard).toBeVisible({ timeout: 15000 })
+        await expect(homeCard.getByLabel('Low stock: only 4 left')).toContainText('Only 4 left')
+
+        await storeTab.locator('#featured-view-all-link').click()
+        await expect(storeTab).toHaveURL(/\/products$/, { timeout: 15000 })
+
+        // Restock to 12 units -> clears badge on `/` (including browser Back restore), PDP, and `/products`
+        await expect(async () => {
+          await stockInput.fill('12')
+          await expect(saveVariantBtn).toBeEnabled()
+        }).toPass({ timeout: 10000 })
+        await saveVariantBtn.click()
+        await expect(page.getByRole('status')).toContainText('Variants updated.', { timeout: 15000 })
+
+        await storeTab.goBack()
+        await expect(storeTab).toHaveURL(/\/$/, { timeout: 15000 })
+        await expect(homeCard.getByText(/Only \d+ left/i)).toHaveCount(0, { timeout: 15000 })
+      } finally {
+        await storeTab.close()
+      }
 
       await page.goto(`/products/${lowSlug}`)
       await expect(mainArea.getByText(/Only \d+ left/i)).toHaveCount(0)

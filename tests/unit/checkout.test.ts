@@ -6,6 +6,7 @@ const mockFrom = vi.fn()
 const mockHeaders = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
+const mockUpdateTag = vi.fn()
 const mockSendOrderEmails = vi.fn()
 const mockCheckRateLimit = vi.fn()
 
@@ -16,6 +17,7 @@ vi.mock('next/headers', () => ({
 vi.mock('next/cache', () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
   revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+  updateTag: (...args: unknown[]) => mockUpdateTag(...args),
 }))
 
 vi.mock('@/lib/supabase/rate-limit', () => ({
@@ -182,9 +184,9 @@ describe('submitCheckout server action', () => {
       })
     )
 
-    expect(mockRevalidateTag).toHaveBeenCalledWith('products', 'max')
-    expect(mockRevalidateTag).toHaveBeenCalledWith('featured-products', 'max')
-    expect(mockRevalidateTag).toHaveBeenCalledWith('categories', 'max')
+    expect(mockUpdateTag).toHaveBeenCalledWith('products')
+    expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
+    expect(mockUpdateTag).toHaveBeenCalledWith('categories')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/products')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/')
     expect(mockRevalidatePath).toHaveBeenCalledWith('/admin')

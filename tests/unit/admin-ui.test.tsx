@@ -424,6 +424,7 @@ describe('Admin UI components', () => {
           .getAllByRole('alert')
           .find((el) => el.tagName === 'P')
         expect(inlineAlert).toHaveTextContent('Database setup required.')
+        expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled()
       })
 
       mockUpdateLowStockThresholdAction.mockResolvedValueOnce({

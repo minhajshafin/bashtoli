@@ -2,6 +2,7 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ProductCard } from '@/components/storefront/product-card'
+import { ProductCarousel } from '@/components/storefront/product-carousel'
 import { ProductDetailClient } from '@/app/(storefront)/products/[slug]/product-client'
 import { getStorefrontStockSummary } from '@/lib/constants/low-stock'
 import { ToastProvider } from '@/components/ui/toast'
@@ -21,10 +22,11 @@ vi.mock('next/image', () => ({
 }))
 
 const mockPush = vi.fn()
+const mockRefresh = vi.fn()
 
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   usePathname: () => '/',
 }))
 
@@ -393,5 +395,39 @@ describe('ProductCard Quick Actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Blue' }))
     expect(screen.getByText('Only 1 left')).toBeInTheDocument()
+  })
+
+  it('refreshes homepage ProductCarousel on persisted pageshow and background tab return', () => {
+    vi.useFakeTimers()
+    try {
+      render(
+        <ToastProvider>
+          <WishlistProvider isLoggedIn={false}>
+            <CartProvider isLoggedIn={false}>
+              <ProductCarousel products={[mockProduct]} lowStockThreshold={5} />
+            </CartProvider>
+          </WishlistProvider>
+        </ToastProvider>
+      )
+
+      expect(mockRefresh).not.toHaveBeenCalled()
+
+      // bfcache restore triggers router.refresh()
+      const pageShow = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(pageShow, 'persisted', { value: true })
+      window.dispatchEvent(pageShow)
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+      // Tab hidden >= 1000ms then visible again triggers router.refresh()
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(1200)
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(mockRefresh).toHaveBeenCalledTimes(2)
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      vi.useRealTimers()
+    }
   })
 })

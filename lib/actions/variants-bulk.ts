@@ -1,14 +1,12 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import {
   variantInlineUpdateSchema,
   type VariantInlineUpdateType,
 } from '@/lib/validations/variant'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
-
-const PRODUCTS_PATH = '/admin/products'
+import { revalidateProductCatalog } from '@/lib/actions/product-helpers'
 
 /**
  * Server Action: Bulk update a list of variants' price, stock, active status and SKU.
@@ -93,16 +91,10 @@ export async function updateVariantsBulk(
     .eq('id', productId)
     .maybeSingle()
 
-  revalidatePath('/admin')
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath(`${PRODUCTS_PATH}/${productId}`)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
-  if (prod?.slug) {
-    revalidatePath(`/products/${prod.slug}`)
-  }
+  revalidateProductCatalog({
+    productId,
+    slugs: prod?.slug ? [prod.slug] : [],
+  })
 
   return { error: null }
 }

@@ -10,7 +10,7 @@
 
 ## Unit Testing (Vitest)
 
-Unit tests live under `tests/unit/` (65 test suites, 550 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion, store settings threshold bounds, and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, persisted low-stock threshold settings, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
+Unit tests live under `tests/unit/` (65 test suites, 551 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion, store settings threshold bounds, and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, persisted low-stock threshold settings, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
 
 Coverage is powered by `@vitest/coverage-v8` (`vitest.config.ts`) across `lib/`, `components/`, and `app/` (excluding `lib/supabase/database.types.ts` and test files).
 
@@ -44,7 +44,7 @@ Bashtoli features a 27-test Playwright regression suite across 14 spec files val
 | Test Spec | Journey Covered | Key Verifications |
 |---|---|---|
 | `tests/e2e/checkout.spec.ts` | **Guest Checkout & Order Verification Gate** | PDP browsing, add-to-bag, delivery zone selection, COD placement, `?token=` full receipt view, and phone verification gate / `/order/lookup`. |
-| `tests/e2e/storefront-low-stock-badge.spec.ts` | **Storefront Low-Stock Badge** | Renders single `Only N left` badge on low-stock catalog cards (`360x640` mobile check) and PDP price row without duplicate quantity-row pills, keeps healthy items badge-free, and clears badges after admin restock. |
+| `tests/e2e/storefront-low-stock-badge.spec.ts` | **Storefront Low-Stock Badge** | Renders single `Only N left` badge on homepage featured cards, low-stock catalog cards (`360x640` mobile check), and PDP price row without duplicate quantity-row pills; keeps healthy items badge-free; and clears badges across homepage (including browser Back restore), catalog, and PDP immediately after admin restock. |
 | `tests/e2e/order-token-caching.spec.ts` | **Order Token & Cache Isolation** | Ensures HTML responses without valid tokens never contain customer PII and consecutive requests with different tokens are never cached. |
 | `tests/e2e/auth-otp.spec.ts` | **Email OTP Auth & Recovery** | 360px mobile viewport layout check, unconfirmed signup verification via OTP code, and 3-step forgot-password recovery flow. |
 | `tests/e2e/admin-orders.spec.ts` | **Admin Order Fulfillment** | Admin authentication, `/admin/orders` table lookup, order status transitions (`pending` → `confirmed`), and order history tracking. |

@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { revalidatePath, revalidateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { mapCancelOrderError } from '@/lib/utils/action-error'
 
 /**
@@ -30,9 +30,9 @@ export async function customerCancelOrderAction(
       return { error: mapCancelOrderError(rpcError) }
     }
 
-    revalidateTag('products', 'max')
-    revalidateTag('featured-products', 'max')
-    revalidateTag('categories', 'max')
+    updateTag('products')
+    updateTag('featured-products')
+    updateTag('categories')
     revalidatePath('/products')
     revalidatePath('/')
     revalidatePath('/admin')

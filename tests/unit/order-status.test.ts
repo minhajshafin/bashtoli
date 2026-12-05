@@ -7,10 +7,12 @@ const mockAdminRpc = vi.fn()
 const mockEmailSend = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
+const mockUpdateTag = vi.fn()
 
 vi.mock('next/cache', () => ({
   revalidatePath: (path: string) => mockRevalidatePath(path),
   revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+  updateTag: (...args: unknown[]) => mockUpdateTag(...args),
 }))
 
 vi.mock('@/lib/email/resend', () => ({
@@ -268,9 +270,9 @@ describe('Order Status validation & updateOrderStatusAction', () => {
       p_variant_id: VAR_2,
       p_qty: 3,
     })
-    expect(mockRevalidateTag).toHaveBeenCalledWith('products', 'max')
-    expect(mockRevalidateTag).toHaveBeenCalledWith('featured-products', 'max')
-    expect(mockRevalidateTag).toHaveBeenCalledWith('categories', 'max')
+    expect(mockUpdateTag).toHaveBeenCalledWith('products')
+    expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
+    expect(mockUpdateTag).toHaveBeenCalledWith('categories')
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/admin/products/${PROD_1}`)
     expect(mockEmailSend).not.toHaveBeenCalled()
   })
