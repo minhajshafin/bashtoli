@@ -27,7 +27,7 @@ export const getFeaturedCollageCategories = unstable_cache(
       // 1. Fetch featured categories with embedded product count
       const { data: categories, error: catError } = await supabase
         .from('categories')
-        .select('*, products(count)')
+        .select('*, products:products!products_category_id_fkey(count)')
         .eq('is_featured', true)
         .eq('products.active', true)
         .order('featured_order', { ascending: true })
@@ -37,7 +37,7 @@ export const getFeaturedCollageCategories = unstable_cache(
       if (catError || !categories || categories.length === 0) {
         const { data: fallbackCats } = await supabase
           .from('categories')
-          .select('*, products(count)')
+          .select('*, products:products!products_category_id_fkey(count)')
           .eq('products.active', true)
           .order('sort_order', { ascending: true })
           .limit(MAX_FEATURED_CATEGORIES)
@@ -90,7 +90,7 @@ export async function getAdminCategoryCollageData(): Promise<{
 
     const { data: categories, error } = await supabase
       .from('categories')
-      .select('*, products(count)')
+      .select('*, products:products!products_category_id_fkey(count)')
       .order('sort_order', { ascending: true })
 
     if (error) {

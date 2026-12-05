@@ -40,7 +40,7 @@ export async function fetchAdminProducts(filters: {
 
   let query = supabase
     .from('products')
-    .select('*, categories(*)', { count: 'exact' })
+    .select('*, categories:category_id(*)', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1)
 

@@ -139,7 +139,7 @@ export const getStorefrontCategories = unstable_cache(
 
     const { data: categories, error } = await supabase
       .from('categories')
-      .select('id, name, slug, sort_order, products(count)')
+      .select('id, name, slug, sort_order, products:products!products_category_id_fkey(count)')
       .eq('products.active', true)
       .order('sort_order', { ascending: true })
 

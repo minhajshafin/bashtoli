@@ -339,6 +339,8 @@ describe('Admin UI components', () => {
       expect(screen.getByRole('button', { name: 'Delete Notebooks' })).toBeDisabled()
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete Brass Pen' }))
+      const confirmDialog = document.querySelector('dialog.admin-dialog')
+      expect(confirmDialog).toHaveClass('admin-theme', 'admin-dialog')
       fireEvent.click(screen.getByRole('button', { name: 'Delete Product' }))
       await waitFor(() => {
         expect(mockDeleteProduct).toHaveBeenCalledWith('p1')

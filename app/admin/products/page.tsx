@@ -38,13 +38,22 @@ export default async function ProductsPage({ searchParams }: PageProps) {
     products = result.products
     totalCount = result.totalCount
   } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'object' &&
+            err !== null &&
+            'message' in err &&
+            typeof (err as { message: unknown }).message === 'string'
+          ? (err as { message: string }).message
+          : 'Unknown error'
+
     return (
       <div
         role="alert"
         className="rounded-2xl border border-adm-danger-border bg-adm-danger-bg p-6 text-sm font-medium text-adm-danger"
       >
-        Failed to load products:{' '}
-        {err instanceof Error ? err.message : 'Unknown error'}
+        Failed to load products: {message}
       </div>
     )
   }

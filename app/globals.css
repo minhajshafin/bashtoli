@@ -892,7 +892,9 @@ body:has(.admin-theme) {
 }
 
 :root:has(.admin-theme),
-.admin-theme {
+.admin-theme,
+dialog.admin-dialog,
+dialog.admin-drawer-dialog {
   color-scheme: light dark;
 
   /* Light defaults (also serves as fallback when light-dark() is unsupported) */
@@ -940,18 +942,24 @@ body:has(.admin-theme) {
   scrollbar-color: var(--adm-scroll-thumb) var(--adm-scroll-track);
 }
 
-:root[data-admin-theme="light"] .admin-theme {
+:root[data-admin-theme="light"] .admin-theme,
+:root[data-admin-theme="light"] dialog.admin-dialog,
+:root[data-admin-theme="light"] dialog.admin-drawer-dialog {
   color-scheme: only light;
 }
 
-:root[data-admin-theme="dark"] .admin-theme {
+:root[data-admin-theme="dark"] .admin-theme,
+:root[data-admin-theme="dark"] dialog.admin-dialog,
+:root[data-admin-theme="dark"] dialog.admin-drawer-dialog {
   color-scheme: only dark;
 }
 
 /* Native light-dark() adaptive tokens (Chrome 123+, Firefox 120+, Safari 17.5+) */
 @supports (color: light-dark(white, black)) {
   :root:has(.admin-theme),
-  .admin-theme {
+  .admin-theme,
+  dialog.admin-dialog,
+  dialog.admin-drawer-dialog {
     --adm-bg: light-dark(#f7f8f9, #101315);
     --adm-surface: light-dark(#fcfcfd, #171b1e);
     --adm-surface-2: light-dark(#f0f2f4, #20262a);
@@ -996,7 +1004,9 @@ body:has(.admin-theme) {
 @supports not (color: light-dark(white, black)) {
   @media (prefers-color-scheme: dark) {
     :root:not([data-admin-theme="light"]):has(.admin-theme),
-    :root:not([data-admin-theme="light"]) .admin-theme {
+    :root:not([data-admin-theme="light"]) .admin-theme,
+    :root:not([data-admin-theme="light"]) dialog.admin-dialog,
+    :root:not([data-admin-theme="light"]) dialog.admin-drawer-dialog {
       --adm-bg: #101315;
       --adm-surface: #171b1e;
       --adm-surface-2: #20262a;
@@ -1032,7 +1042,9 @@ body:has(.admin-theme) {
   }
 
   :root[data-admin-theme="dark"]:has(.admin-theme),
-  :root[data-admin-theme="dark"] .admin-theme {
+  :root[data-admin-theme="dark"] .admin-theme,
+  :root[data-admin-theme="dark"] dialog.admin-dialog,
+  :root[data-admin-theme="dark"] dialog.admin-drawer-dialog {
     --adm-bg: #101315;
     --adm-surface: #171b1e;
     --adm-surface-2: #20262a;
@@ -1126,17 +1138,40 @@ body:has(.admin-theme) {
 }
 
 /* Native <dialog> Top-Layer Confirm Modal & Scroll Containment */
-dialog.admin-dialog {
-  opacity: 0;
-  margin: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  max-width: calc(100vw - 2rem);
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.22s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  transition-behavior: allow-discrete;
+@layer components {
+  dialog.admin-dialog {
+    opacity: 0;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--adm-fg);
+    width: min(24rem, calc(100vw - 2rem));
+    max-width: min(24rem, calc(100vw - 2rem));
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.22s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  /* Native <dialog> Mobile Navigation Drawer */
+  dialog.admin-drawer-dialog {
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: var(--adm-fg);
+    max-width: none;
+    max-height: none;
+    width: min(19rem, 84dvw);
+    height: 100svh;
+    background: transparent;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.26s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1187,7 +1222,7 @@ dialog.admin-drawer-dialog::backdrop {
 
 dialog.admin-dialog[open]:where(:not([data-closing]))::backdrop,
 dialog.admin-drawer-dialog[open]:where(:not([data-closing]))::backdrop {
-  background-color: var(--adm-backdrop);
+  background-color: var(--adm-backdrop, rgba(16, 19, 21, 0.56));
 }
 
 @starting-style {
@@ -1195,24 +1230,6 @@ dialog.admin-drawer-dialog[open]:where(:not([data-closing]))::backdrop {
   dialog.admin-drawer-dialog[open]:where(:not([data-closing]))::backdrop {
     background-color: transparent;
   }
-}
-
-/* Native <dialog> Mobile Navigation Drawer */
-dialog.admin-drawer-dialog {
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  max-width: none;
-  max-height: none;
-  width: min(19rem, 84dvw);
-  height: 100svh;
-  background: transparent;
-  opacity: 0;
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.26s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: no-preference) {

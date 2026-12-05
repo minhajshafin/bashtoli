@@ -272,7 +272,7 @@ export function Sidebar() {
       ref={drawerRef}
       id="admin-mobile-drawer"
       aria-label="Admin navigation"
-      className="admin-drawer-dialog md:hidden"
+      className="admin-theme admin-drawer-dialog md:hidden"
       onCancel={(e) => {
         e.preventDefault()
         setIsOpen(false)
