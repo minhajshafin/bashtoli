@@ -1,19 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockServerFrom = vi.fn()
+const mockServerStorageRemove = vi.fn()
+const mockServerStorageFrom = vi.fn(() => ({
+  remove: mockServerStorageRemove,
+}))
 const mockAssertStaffOrAdmin = vi.fn()
 const mockRevalidatePath = vi.fn()
 const mockRevalidateTag = vi.fn()
 const mockStorageUpload = vi.fn()
 const mockStorageGetPublicUrl = vi.fn()
+const mockStorageRemove = vi.fn()
 const mockStorageFrom = vi.fn(() => ({
   upload: mockStorageUpload,
   getPublicUrl: mockStorageGetPublicUrl,
+  remove: mockStorageRemove,
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
     from: mockServerFrom,
+    storage: {
+      from: mockServerStorageFrom,
+    },
   })),
 }))
 
@@ -49,7 +58,9 @@ import {
   ADMIN_IMAGE_MAX_SIZE_BYTES,
   validateAdminImageFile,
   uploadAdminImageFile,
+  removeAdminImageFile,
 } from '@/lib/utils/admin-upload'
+import { extractProductImageStoragePath } from '@/lib/utils/storage-path'
 
 const CAT_1 = '11111111-1111-4111-8111-111111111111'
 const CAT_2 = '22222222-2222-4222-8222-222222222222'
@@ -60,6 +71,8 @@ describe('Admin storefront actions & upload utility', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockAssertStaffOrAdmin.mockResolvedValue('staff-user-1')
+    mockServerStorageRemove.mockResolvedValue({ error: null })
+    mockStorageRemove.mockResolvedValue({ error: null })
   })
 
   describe('lib/actions/category-collage.ts', () => {
@@ -239,7 +252,7 @@ describe('Admin storefront actions & upload utility', () => {
       expect(mockEq).toHaveBeenCalledWith('id', SLIDE_1)
     })
 
-    it('deleteHeroSlideAction refuses to delete the last remaining slide and deletes when count > 1', async () => {
+    it('deleteHeroSlideAction refuses to delete the last remaining slide and removes Supabase bucket image when unreferenced', async () => {
       mockServerFrom.mockReturnValueOnce({
         select: vi.fn().mockResolvedValue({ count: 1, error: null }),
       })
@@ -248,7 +261,16 @@ describe('Admin storefront actions & upload utility', () => {
       expect(blocked.success).toBe(false)
       expect(blocked.error).toContain('Cannot delete the only slide')
 
-      const mockDeleteEq = vi.fn().mockResolvedValue({ error: null })
+      const slideUrl =
+        'https://proj.supabase.co/storage/v1/object/public/product-images/hero-slides/17123_banner%2001.webp?t=99'
+      const mockMaybeSingle = vi.fn().mockResolvedValue({
+        data: { id: SLIDE_1, image_url: slideUrl },
+        error: null,
+      })
+      const mockSelectAfterDelete = vi.fn(() => ({ maybeSingle: mockMaybeSingle }))
+      const mockDeleteEq = vi.fn(() => ({ select: mockSelectAfterDelete }))
+      const mockRefEq = vi.fn().mockResolvedValue({ count: 0, error: null })
+
       mockServerFrom
         .mockReturnValueOnce({
           select: vi.fn().mockResolvedValue({ count: 2, error: null }),
@@ -256,11 +278,123 @@ describe('Admin storefront actions & upload utility', () => {
         .mockReturnValueOnce({
           delete: () => ({ eq: mockDeleteEq }),
         })
+        .mockReturnValueOnce({
+          select: vi.fn(() => ({ eq: mockRefEq })),
+        })
 
       const ok = await deleteHeroSlideAction(SLIDE_1)
       expect(ok).toEqual({ success: true })
       expect(mockDeleteEq).toHaveBeenCalledWith('id', SLIDE_1)
+      expect(mockRefEq).toHaveBeenCalledWith('image_url', slideUrl)
+      expect(mockServerStorageFrom).toHaveBeenCalledWith('product-images')
+      expect(mockServerStorageRemove).toHaveBeenCalledWith(['hero-slides/17123_banner 01.webp'])
       expect(mockRevalidateTag).toHaveBeenCalledWith('hero-slides', 'max')
+    })
+
+    it('deleteHeroSlideAction skips storage removal for shared, static, or external image URLs and reports missing slides', async () => {
+      const missingMaybeSingle = vi.fn().mockResolvedValue({ data: null, error: null })
+      mockServerFrom
+        .mockReturnValueOnce({
+          select: vi.fn().mockResolvedValue({ count: 2, error: null }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({ eq: () => ({ select: () => ({ maybeSingle: missingMaybeSingle }) }) }),
+        })
+
+      const missingRes = await deleteHeroSlideAction(SLIDE_1)
+      expect(missingRes).toEqual({ success: false, error: 'Hero slide not found.' })
+      expect(mockServerStorageRemove).not.toHaveBeenCalled()
+
+      // Shared URL still referenced by another hero slide
+      const sharedUrl =
+        'https://proj.supabase.co/storage/v1/object/public/product-images/hero-slides/shared.webp'
+      mockServerFrom
+        .mockReturnValueOnce({
+          select: vi.fn().mockResolvedValue({ count: 3, error: null }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: SLIDE_1, image_url: sharedUrl },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: vi.fn(() => ({
+            eq: vi.fn().mockResolvedValue({ count: 1, error: null }),
+          })),
+        })
+
+      const sharedRes = await deleteHeroSlideAction(SLIDE_1)
+      expect(sharedRes).toEqual({ success: true })
+      expect(mockServerStorageRemove).not.toHaveBeenCalled()
+
+      // External non-bucket URL (e.g. Unsplash or static /hero.webp)
+      mockServerFrom
+        .mockReturnValueOnce({
+          select: vi.fn().mockResolvedValue({ count: 2, error: null }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: SLIDE_2, image_url: '/hero.webp' },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        })
+
+      const staticRes = await deleteHeroSlideAction(SLIDE_2)
+      expect(staticRes).toEqual({ success: true })
+      expect(mockServerStorageRemove).not.toHaveBeenCalled()
+    })
+
+    it('deleteHeroSlideAction logs non-fatal storage errors and still succeeds after DB row deletion', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const slideUrl =
+        'https://proj.supabase.co/storage/v1/object/public/product-images/hero-slides/fail.webp'
+
+      mockServerStorageRemove.mockResolvedValueOnce({
+        error: { message: 'storage temporary failure' },
+      })
+      mockServerFrom
+        .mockReturnValueOnce({
+          select: vi.fn().mockResolvedValue({ count: 2, error: null }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: vi.fn().mockResolvedValue({
+                  data: { id: SLIDE_1, image_url: slideUrl },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: vi.fn(() => ({
+            eq: vi.fn().mockResolvedValue({ count: 0, error: null }),
+          })),
+        })
+
+      const res = await deleteHeroSlideAction(SLIDE_1)
+      expect(res).toEqual({ success: true })
+      expect(mockServerStorageRemove).toHaveBeenCalledWith(['hero-slides/fail.webp'])
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Failed to clean up hero slide image from storage:',
+        'storage temporary failure'
+      )
+      consoleErrorSpy.mockRestore()
     })
 
     it('reorderHeroSlidesAction updates sort_order 0..n-1 and revalidates', async () => {
@@ -326,6 +460,32 @@ describe('Admin storefront actions & upload utility', () => {
       await expect(
         uploadAdminImageFile({ folder: 'categories', file: goodFile })
       ).rejects.toThrow('bucket quota exceeded')
+    })
+
+    it('extractProductImageStoragePath and removeAdminImageFile handle bucket URLs and ignore static/external URLs', async () => {
+      expect(
+        extractProductImageStoragePath(
+          'https://ocktf.supabase.co/storage/v1/object/public/product-images/hero-slides/banner.webp?v=2'
+        )
+      ).toBe('hero-slides/banner.webp')
+      expect(
+        extractProductImageStoragePath(
+          'https://cdn.example/product-images/hero/slide_my_photo_.jpg'
+        )
+      ).toBe('hero/slide_my_photo_.jpg')
+      expect(extractProductImageStoragePath('/hero.webp')).toBeNull()
+      expect(
+        extractProductImageStoragePath('https://images.unsplash.com/photo-1544816155')
+      ).toBeNull()
+
+      await removeAdminImageFile('/hero.webp')
+      expect(mockStorageRemove).not.toHaveBeenCalled()
+
+      await removeAdminImageFile(
+        'https://ocktf.supabase.co/storage/v1/object/public/product-images/hero-slides/orphan.png'
+      )
+      expect(mockStorageFrom).toHaveBeenCalledWith('product-images')
+      expect(mockStorageRemove).toHaveBeenCalledWith(['hero-slides/orphan.png'])
     })
   })
 })

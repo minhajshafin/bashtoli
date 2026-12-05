@@ -10,6 +10,10 @@ import {
   type HeroSlideInput,
 } from '@/lib/validations/hero-slides'
 import type { HeroSlideRow } from '@/lib/queries/hero-slides'
+import {
+  PRODUCT_IMAGES_BUCKET,
+  extractProductImageStoragePath,
+} from '@/lib/utils/storage-path'
 
 export type HeroSlideActionResponse = {
   success: boolean
@@ -171,13 +175,45 @@ export async function deleteHeroSlideAction(
       }
     }
 
-    const { error: deleteError } = await supabase
+    const { data: deletedSlide, error: deleteError } = await supabase
       .from('hero_slides')
       .delete()
       .eq('id', slideId)
+      .select('id, image_url')
+      .maybeSingle()
 
     if (deleteError) {
       return { success: false, error: deleteError.message }
+    }
+
+    if (!deletedSlide) {
+      return { success: false, error: 'Hero slide not found.' }
+    }
+
+    const storagePath = extractProductImageStoragePath(deletedSlide.image_url)
+    if (storagePath) {
+      const { count: remainingRefs, error: refCheckError } = await supabase
+        .from('hero_slides')
+        .select('id', { count: 'exact', head: true })
+        .eq('image_url', deletedSlide.image_url)
+
+      if (refCheckError) {
+        console.error(
+          'Failed to check remaining hero slide image references:',
+          refCheckError.message
+        )
+      } else if ((remainingRefs ?? 0) === 0) {
+        const { error: storageDeleteErr } = await supabase.storage
+          .from(PRODUCT_IMAGES_BUCKET)
+          .remove([storagePath])
+
+        if (storageDeleteErr) {
+          console.error(
+            'Failed to clean up hero slide image from storage:',
+            storageDeleteErr.message
+          )
+        }
+      }
     }
 
     revalidatePath('/')

@@ -15,7 +15,7 @@ import {
   reorderHeroSlidesAction,
 } from '@/lib/actions/hero-slides'
 import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
-import { uploadAdminImageFile } from '@/lib/utils/admin-upload'
+import { uploadAdminImageFile, removeAdminImageFile } from '@/lib/utils/admin-upload'
 import { HeroSlideCard, type HeroSlideEditDraft } from '@/components/admin/hero-slide-card'
 import { HeroSlideCreateForm } from '@/components/admin/hero-slide-create-form'
 
@@ -159,14 +159,15 @@ export function HeroSlidesManager({ initialSlides, dbError }: HeroSlidesManagerP
     setIsUploading(true)
     setFeedback(null)
 
+    let uploadedUrl: string | null = null
     try {
-      const publicUrl = await uploadAdminImageFile({
+      uploadedUrl = await uploadAdminImageFile({
         folder: 'hero-slides',
         file,
       })
 
       const res = await createHeroSlideAction({
-        image_url: publicUrl,
+        image_url: uploadedUrl,
         badge_text: newBadgeText,
         badge_color_preset: newBadgePreset,
         link_url: newLinkUrl,
@@ -184,9 +185,14 @@ export function HeroSlidesManager({ initialSlides, dbError }: HeroSlidesManagerP
         if (fileInputRef.current) fileInputRef.current.value = ''
         router.refresh()
       } else {
+        await removeAdminImageFile(uploadedUrl)
+        uploadedUrl = null
         setFeedback({ type: 'error', message: res.error || 'Failed to save slide details.' })
       }
     } catch (err) {
+      if (uploadedUrl) {
+        await removeAdminImageFile(uploadedUrl)
+      }
       setFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'Upload failed. Please try again.',

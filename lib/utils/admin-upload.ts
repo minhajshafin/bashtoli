@@ -1,4 +1,8 @@
 import { createClient } from '@/lib/supabase/client'
+import {
+  PRODUCT_IMAGES_BUCKET,
+  extractProductImageStoragePath,
+} from '@/lib/utils/storage-path'
 
 export const ADMIN_IMAGE_ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export const ADMIN_IMAGE_MAX_SIZE_MB = 5
@@ -53,8 +57,33 @@ export async function uploadAdminImageFile({
   }
 
   const { data: publicUrlData } = supabase.storage
-    .from('product-images')
+    .from(PRODUCT_IMAGES_BUCKET)
     .getPublicUrl(filePath)
 
   return publicUrlData.publicUrl
+}
+
+/**
+ * Best-effort removal of an uploaded image from the `product-images` bucket.
+ * Ignores non-bucket URLs and logs cleanup failures instead of throwing.
+ */
+export async function removeAdminImageFile(url: string): Promise<void> {
+  const storagePath = extractProductImageStoragePath(url)
+  if (!storagePath) return
+
+  try {
+    const supabase = createClient()
+    const { error } = await supabase.storage
+      .from(PRODUCT_IMAGES_BUCKET)
+      .remove([storagePath])
+
+    if (error) {
+      console.error('Failed to clean up uploaded image:', error.message)
+    }
+  } catch (err) {
+    console.error(
+      'Failed to clean up uploaded image:',
+      err instanceof Error ? err.message : 'Unknown error'
+    )
+  }
 }

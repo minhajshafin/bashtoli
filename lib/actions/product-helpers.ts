@@ -1,30 +1,21 @@
 import { revalidatePath, revalidateTag } from 'next/cache'
+import { extractProductImageStoragePath } from '@/lib/utils/storage-path'
 
 const ADMIN_PRODUCTS_PATH = '/admin/products'
 const ADMIN_CATEGORIES_PATH = '/admin/categories'
-const STORAGE_MARKER = '/storage/v1/object/public/product-images/'
 
 /**
  * Extracts Supabase storage object keys from public product-images URLs.
  */
 export function extractProductImageStoragePaths(urls: string[]): string[] {
-  return urls
-    .map((url) => {
-      const idx = url.indexOf(STORAGE_MARKER)
-      if (idx !== -1) return url.substring(idx + STORAGE_MARKER.length)
-      try {
-        const parsed = new URL(url)
-        const segments = parsed.pathname.split('/')
-        const bucketIdx = segments.indexOf('product-images')
-        if (bucketIdx !== -1 && bucketIdx < segments.length - 1) {
-          return segments.slice(bucketIdx + 1).join('/')
-        }
-      } catch {
-        // Fall through to raw value
-      }
-      return url
-    })
-    .filter(Boolean)
+  const paths = new Set<string>()
+  for (const url of urls) {
+    const storagePath = extractProductImageStoragePath(url)
+    if (storagePath) {
+      paths.add(storagePath)
+    }
+  }
+  return Array.from(paths)
 }
 
 /**

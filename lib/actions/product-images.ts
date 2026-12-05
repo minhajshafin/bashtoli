@@ -8,33 +8,12 @@ import {
   updateProductImageAltSchema,
 } from '@/lib/validations/product-image'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
+import {
+  PRODUCT_IMAGES_BUCKET,
+  extractProductImageStoragePath,
+} from '@/lib/utils/storage-path'
 
 const PRODUCTS_PATH = '/admin/products'
-
-/**
- * Helper to extract the relative path inside the storage bucket from a public URL.
- * Example URL:
- *   https://[project].supabase.co/storage/v1/object/public/product-images/570f141c.../1712..._image.webp
- * Output path inside bucket:
- *   570f141c.../1712..._image.webp
- */
-function getStoragePathFromUrl(url: string): string {
-  const marker = '/storage/v1/object/public/product-images/'
-  const index = url.indexOf(marker)
-  if (index !== -1) {
-    return url.substring(index + marker.length)
-  }
-  // If URL format doesn't match standard public path, try parsing path segments
-  try {
-    const parsed = new URL(url)
-    const segments = parsed.pathname.split('/')
-    const bucketIndex = segments.indexOf('product-images')
-    if (bucketIndex !== -1 && bucketIndex < segments.length - 1) {
-      return segments.slice(bucketIndex + 1).join('/')
-    }
-  } catch {}
-  return url
-}
 
 /**
  * Server Action: Add a product image reference to the database.
@@ -189,15 +168,17 @@ export async function deleteProductImage(
   }
 
   // Step 2: Delete from Supabase Storage
-  const storagePath = getStoragePathFromUrl(image.url)
-  const { error: storageDeleteErr } = await supabase.storage
-    .from('product-images')
-    .remove([storagePath])
+  const storagePath = extractProductImageStoragePath(image.url)
+  if (storagePath) {
+    const { error: storageDeleteErr } = await supabase.storage
+      .from(PRODUCT_IMAGES_BUCKET)
+      .remove([storagePath])
 
-  if (storageDeleteErr) {
-    // Note: Log the error but don't fail completely if DB deletion was successful,
-    // though warning the user is good.
-    console.error('Failed to clean up storage file:', storageDeleteErr.message)
+    if (storageDeleteErr) {
+      // Note: Log the error but don't fail completely if DB deletion was successful,
+      // though warning the user is good.
+      console.error('Failed to clean up storage file:', storageDeleteErr.message)
+    }
   }
 
   revalidatePath(`${PRODUCTS_PATH}/${image.product_id}`)
