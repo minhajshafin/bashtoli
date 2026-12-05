@@ -38,7 +38,7 @@ export default async function AdminLayout({
     <ToastProvider variant="admin">
       <AdminConfirmDialogProvider>
         <div
-          className={`admin-theme ${jetbrainsMono.variable} flex h-screen overflow-hidden bg-adm-bg text-adm-fg font-sans antialiased`}
+          className={`admin-theme ${jetbrainsMono.variable} relative flex h-dvh overflow-hidden bg-adm-bg text-adm-fg font-sans antialiased`}
         >
           {/* Skip link for keyboard navigation */}
           <a
@@ -50,13 +50,13 @@ export default async function AdminLayout({
 
           <Sidebar />
 
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
             <Header />
 
             <main
               id="admin-main-content"
               tabIndex={-1}
-              className="flex-1 overflow-y-auto outline-none"
+              className="relative flex-1 overflow-y-auto overscroll-y-contain outline-none"
             >
               <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
                 {children}
