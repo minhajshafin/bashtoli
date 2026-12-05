@@ -43,10 +43,15 @@ export default async function EditProductPage({ params }: PageProps) {
 
   if (!detail) notFound()
 
-  const { product, categories, options, variants, images } = detail
+  const { product, categories, selectedCategoryIds, options, variants, images } = detail
 
   return (
-    <ProductForm mode="edit" product={product} categories={categories}>
+    <ProductForm
+      mode="edit"
+      product={product}
+      categories={categories}
+      selectedCategoryIds={selectedCategoryIds}
+    >
       <div className="rounded-2xl border border-adm-border bg-adm-surface p-6 shadow-subtle space-y-6">
         <h2 className="admin-section-title text-adm-fg">Images</h2>
         <ImageGalleryAdmin images={images} />

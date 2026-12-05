@@ -1,14 +1,16 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
-
-const PRODUCTS_PATH = '/admin/products'
+import {
+  extractProductImageStoragePaths,
+  revalidateProductCatalog,
+} from '@/lib/actions/product-helpers'
 
 /**
- * Server Action: Soft-delete a product (set active = false) if it has order history,
- * or hard-delete it if it has never been ordered.
+ * Server Action: Permanently delete a draft product that has no order history.
+ * Enforces draft-first protection: active products must be switched to Draft
+ * before deletion, and products with order history are always preserved as Draft.
  */
 export async function deleteProduct(
   productId: string
@@ -21,7 +23,28 @@ export async function deleteProduct(
     return { error: err instanceof Error ? err.message : 'Unauthorized.' }
   }
 
-  // Guard: check if product is referenced in order_items
+  // 1. Check product state — active products cannot be deleted directly
+  const { data: product, error: fetchError } = await supabase
+    .from('products')
+    .select('id, active, slug')
+    .eq('id', productId)
+    .maybeSingle()
+
+  if (fetchError) {
+    return { error: `Could not verify product status: ${fetchError.message}` }
+  }
+
+  if (!product) {
+    return { error: 'Product not found.' }
+  }
+
+  if (product.active) {
+    return {
+      error: 'Active products cannot be deleted. Change the product to Draft first.',
+    }
+  }
+
+  // 2. Guard: check if product is referenced in order_items (preserve financial history)
   const { count, error: countError } = await supabase
     .from('order_items')
     .select('id', { count: 'exact', head: true })
@@ -32,55 +55,25 @@ export async function deleteProduct(
   }
 
   if (count && count > 0) {
-    // Product has order history — soft-delete only (deactivate so records remain intact)
-    const { error: deactivateError } = await supabase
-      .from('products')
-      .update({ active: false, updated_at: new Date().toISOString() })
-      .eq('id', productId)
-
-    if (deactivateError) {
-      return { error: `Failed to deactivate product: ${deactivateError.message}` }
+    return {
+      error: 'Cannot permanently delete: product appears in existing orders (kept as Draft).',
     }
-
-    revalidatePath(PRODUCTS_PATH)
-    revalidatePath('/')
-    revalidatePath('/products')
-    revalidateTag('products', 'max')
-    revalidateTag('featured-products', 'max')
-    return { error: null }
   }
 
-  // No order history — safe to hard-delete
-  // 1. Clean up any uploaded image files from Supabase Storage
+  // 3. Clean up any uploaded image files from Supabase Storage
   const { data: images } = await supabase
     .from('product_images')
     .select('url')
     .eq('product_id', productId)
 
   if (images && images.length > 0) {
-    const storagePaths = images
-      .map((img) => {
-        const marker = '/storage/v1/object/public/product-images/'
-        const idx = img.url.indexOf(marker)
-        if (idx !== -1) return img.url.substring(idx + marker.length)
-        try {
-          const parsed = new URL(img.url)
-          const segments = parsed.pathname.split('/')
-          const bucketIdx = segments.indexOf('product-images')
-          if (bucketIdx !== -1 && bucketIdx < segments.length - 1) {
-            return segments.slice(bucketIdx + 1).join('/')
-          }
-        } catch {}
-        return img.url
-      })
-      .filter(Boolean)
-
+    const storagePaths = extractProductImageStoragePaths(images.map((img) => img.url))
     if (storagePaths.length > 0) {
       await supabase.storage.from('product-images').remove(storagePaths)
     }
   }
 
-  // 2. Delete product variants first (product_variants has ON DELETE RESTRICT on products)
+  // 4. Delete product variants first (product_variants has ON DELETE RESTRICT on products)
   const { error: variantsError } = await supabase
     .from('product_variants')
     .delete()
@@ -90,7 +83,7 @@ export async function deleteProduct(
     return { error: `Failed to delete product variants: ${variantsError.message}` }
   }
 
-  // 3. Delete product record (product_images, product_options, and wishlist cascade)
+  // 5. Delete product record (product_categories, product_images, product_options, and wishlist cascade)
   const { error } = await supabase
     .from('products')
     .delete()
@@ -100,10 +93,9 @@ export async function deleteProduct(
     return { error: `Failed to delete product: ${error.message}` }
   }
 
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  revalidateProductCatalog({
+    slugs: product.slug ? [product.slug] : [],
+    includeCategories: true,
+  })
   return { error: null }
 }

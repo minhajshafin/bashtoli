@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { CategoryList, type CategoryWithCount } from '@/components/admin/category-list'
 import { CategoryForm } from '@/components/admin/category-form'
 import type { Database } from '@/lib/supabase/database.types'
+import { isMissingProductCategoriesError } from '@/lib/utils/product-categories'
 
 export const metadata: Metadata = {
   title: 'Categories',
@@ -25,7 +26,7 @@ export default async function CategoriesPage({
 
   const supabase = await createClient()
 
-  const [{ data: rawCategories, error }, { data: countRows }] =
+  const [{ data: rawCategories, error }, { data: initialCountRows, error: countErr }] =
     await Promise.all([
       supabase
         .from('categories')
@@ -33,10 +34,23 @@ export default async function CategoriesPage({
         .order('sort_order', { ascending: true })
         .order('name', { ascending: true }),
       supabase
-        .from('products')
-        .select('category_id')
-        .not('category_id', 'is', null),
+        .from('product_categories')
+        .select('category_id, product_id'),
     ])
+
+  let countRows: Array<{ category_id: string | null; product_id: string | null }> | null =
+    initialCountRows
+
+  if (isMissingProductCategoriesError(countErr)) {
+    const { data: legacyRows } = await supabase
+      .from('products')
+      .select('id, category_id')
+      .not('category_id', 'is', null)
+    countRows = (legacyRows ?? []).map((row) => ({
+      category_id: row.category_id,
+      product_id: row.id,
+    }))
+  }
 
   if (error) {
     return (
@@ -49,11 +63,20 @@ export default async function CategoriesPage({
     )
   }
 
-  const countMap = new Map<string, number>()
+  const categoryProductIds = new Map<string, Set<string>>()
   for (const row of countRows ?? []) {
-    if (row.category_id) {
-      countMap.set(row.category_id, (countMap.get(row.category_id) ?? 0) + 1)
+    if (row.category_id && row.product_id) {
+      let set = categoryProductIds.get(row.category_id)
+      if (!set) {
+        set = new Set<string>()
+        categoryProductIds.set(row.category_id, set)
+      }
+      set.add(row.product_id)
     }
+  }
+  const countMap = new Map<string, number>()
+  for (const [categoryId, productIds] of categoryProductIds) {
+    countMap.set(categoryId, productIds.size)
   }
 
   const categories: CategoryWithCount[] = (rawCategories ?? []).map((cat) => ({

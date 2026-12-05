@@ -3,6 +3,14 @@ import type { Database } from '@/lib/supabase/database.types'
 import { cache } from 'react'
 import { unstable_cache } from 'next/cache'
 
+import {
+  getPrimaryCategory,
+  isMissingProductCategoriesError,
+  normalizeProductCategories,
+  type CategoryRow,
+  type JoinedProductCategoryRow,
+} from '@/lib/utils/product-categories'
+
 export type ProductVariantRow = Database['public']['Tables']['product_variants']['Row']
 export type ProductImageRow = Database['public']['Tables']['product_images']['Row']
 export type ProductOptionRow = Database['public']['Tables']['product_options']['Row']
@@ -11,6 +19,7 @@ export type ProductOptionValueRow = Database['public']['Tables']['product_option
 export interface ProductDetailData {
   product: Database['public']['Tables']['products']['Row'] & {
     categories: Database['public']['Tables']['categories']['Row'] | null
+    productCategories: Database['public']['Tables']['categories']['Row'][]
   }
   images: ProductImageRow[]
   variants: ProductVariantRow[]
@@ -22,25 +31,50 @@ export interface ProductDetailData {
 const fetchProductDetailFromDb = async (slug: string): Promise<ProductDetailData | null> => {
   const supabase = createPublicClient()
 
-  // 1. Fetch active product and its category
-  const { data: product, error: productError } = await supabase
+  // 1. Fetch active product and its categories
+  const initialProductRes = await supabase
     .from('products')
-    .select('*, categories:category_id(*)')
+    .select('*, categories:category_id(*), product_categories(categories(*))')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle()
+
+  let product: Record<string, unknown> | null =
+    initialProductRes.data as Record<string, unknown> | null
+  let productError = initialProductRes.error
+
+  if (isMissingProductCategoriesError(productError)) {
+    const fallbackRes = await supabase
+      .from('products')
+      .select('*, categories:category_id(*)')
+      .eq('slug', slug)
+      .eq('active', true)
+      .maybeSingle()
+    product = fallbackRes.data as Record<string, unknown> | null
+    productError = fallbackRes.error
+  }
 
   if (productError || !product) {
     if (productError) console.error('Error fetching product:', productError)
     return null
   }
 
-  // Safe cast for categories
+  const typedRaw = product as Database['public']['Tables']['products']['Row'] & {
+    categories: CategoryRow | CategoryRow[] | null
+    product_categories?: JoinedProductCategoryRow[] | null
+  }
+
+  const rawCategories = typedRaw.categories
+  const rawLinks = typedRaw.product_categories
+  const productCategories = normalizeProductCategories({
+    categories: rawCategories,
+    product_categories: rawLinks,
+  })
+
   const typedProduct = {
-    ...product,
-    categories: Array.isArray(product.categories)
-      ? product.categories[0] ?? null
-      : product.categories ?? null,
+    ...typedRaw,
+    categories: getPrimaryCategory(rawCategories, productCategories),
+    productCategories,
   }
 
   // 2. Fetch images, active variants, and options concurrently in parallel
@@ -52,17 +86,17 @@ const fetchProductDetailFromDb = async (slug: string): Promise<ProductDetailData
     supabase
       .from('product_images')
       .select('*')
-      .eq('product_id', product.id)
+      .eq('product_id', typedProduct.id)
       .order('sort_order', { ascending: true }),
     supabase
       .from('product_variants')
       .select('*')
-      .eq('product_id', product.id)
+      .eq('product_id', typedProduct.id)
       .eq('active', true),
     supabase
       .from('product_options')
       .select('*')
-      .eq('product_id', product.id)
+      .eq('product_id', typedProduct.id)
       .order('sort_order', { ascending: true }),
   ])
 

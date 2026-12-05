@@ -1,0 +1,329 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const mockGetUser = vi.fn()
+const mockFrom = vi.fn()
+const mockStorageFrom = vi.fn()
+const mockRevalidatePath = vi.fn()
+const mockRevalidateTag = vi.fn()
+const mockRedirect = vi.fn((url: string) => {
+  throw new Error(`NEXT_REDIRECT:${url}`)
+})
+
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: vi.fn(() =>
+    Promise.resolve({
+      auth: { getUser: mockGetUser },
+      from: mockFrom,
+      storage: { from: mockStorageFrom },
+    })
+  ),
+}))
+
+vi.mock('next/cache', () => ({
+  revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
+  revalidateTag: (...args: unknown[]) => mockRevalidateTag(...args),
+}))
+
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => mockRedirect(url),
+}))
+
+import { createProduct, updateProduct } from '@/lib/actions/products'
+import { bulkDeleteProducts, bulkUpdateProductStatus } from '@/lib/actions/product-bulk'
+import { deleteCategory } from '@/lib/actions/categories'
+
+const PROD_1 = '11111111-1111-4111-8111-111111111111'
+const PROD_2 = '22222222-2222-4222-8222-222222222222'
+const CAT_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const CAT_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+function mockStaffAuth() {
+  mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'staff-1' } } })
+  mockFrom.mockReturnValueOnce({
+    select: () => ({
+      eq: () => ({
+        maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'admin' } }),
+      }),
+    }),
+  })
+}
+
+describe('Multi-category & Bulk Catalog Actions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  describe('createProduct & updateProduct multi-category persistence', () => {
+    it('assigns primary category_id and all product_categories rows on createProduct', async () => {
+      mockStaffAuth()
+
+      const mockProductInsert = vi.fn(() => ({
+        select: () => ({
+          single: vi.fn().mockResolvedValue({
+            data: { id: PROD_1, slug: 'multi-cat-notebook' },
+            error: null,
+          }),
+        }),
+      }))
+      const mockCatInsert = vi.fn().mockResolvedValue({ error: null })
+      const mockVariantInsert = vi.fn().mockResolvedValue({ error: null })
+
+      mockFrom
+        .mockReturnValueOnce({ insert: mockProductInsert })
+        .mockReturnValueOnce({ insert: mockCatInsert })
+        .mockReturnValueOnce({ insert: mockVariantInsert })
+
+      const fd = new FormData()
+      fd.set('name', 'Multi Cat Notebook')
+      fd.set('slug', 'multi-cat-notebook')
+      fd.set('description', 'Hand-stitched multi-category journal')
+      fd.set('category_ids_present', '1')
+      fd.append('category_ids', CAT_1)
+      fd.append('category_ids', CAT_2)
+      fd.set('base_price', '350')
+      fd.set('initial_stock_qty', '15')
+
+      await expect(createProduct({ error: null }, fd)).rejects.toThrow(
+        `NEXT_REDIRECT:/admin/products/${PROD_1}`
+      )
+
+      expect(mockProductInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Multi Cat Notebook',
+          category_id: CAT_1,
+        })
+      )
+      expect(mockCatInsert).toHaveBeenCalledWith([
+        { product_id: PROD_1, category_id: CAT_1 },
+        { product_id: PROD_1, category_id: CAT_2 },
+      ])
+    })
+
+    it('clears all categories when category_ids_present is 1 and no categories are checked on updateProduct', async () => {
+      mockStaffAuth()
+
+      const mockUpdateEq = vi.fn().mockResolvedValue({ error: null })
+      const mockUpdate = vi.fn(() => ({ eq: mockUpdateEq }))
+      const mockDeleteEq = vi.fn().mockResolvedValue({ error: null })
+      const mockDelete = vi.fn(() => ({ eq: mockDeleteEq }))
+
+      mockFrom
+        // 1. fetch current product
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { slug: 'old-slug', base_price: 200 },
+                error: null,
+              }),
+            }),
+          }),
+        })
+        // 2. update product (category_id -> null)
+        .mockReturnValueOnce({ update: mockUpdate })
+        // 3. delete product_categories
+        .mockReturnValueOnce({ delete: mockDelete })
+        // 4. product_variants price sync lookup + update
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: vi.fn().mockResolvedValue({ data: [{ id: 'v-1', price: 200 }], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: () => ({
+            eq: vi.fn().mockResolvedValue({ error: null }),
+          }),
+        })
+
+      const fd = new FormData()
+      fd.set('id', PROD_1)
+      fd.set('name', 'Uncategorized Item')
+      fd.set('slug', 'old-slug')
+      fd.set('description', 'Updated desc')
+      fd.set('category_ids_present', '1')
+      fd.set('base_price', '200')
+
+      const res = await updateProduct({ error: null }, fd)
+      expect(res).toEqual({ error: null })
+      expect(mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ category_id: null })
+      )
+      expect(mockDelete).toHaveBeenCalled()
+      expect(mockDeleteEq).toHaveBeenCalledWith('product_id', PROD_1)
+    })
+  })
+
+  describe('bulkUpdateProductStatus', () => {
+    it('rejects customer users cleanly', async () => {
+      mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'cust-1' } } })
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'customer' } }),
+          }),
+        }),
+      })
+
+      const res = await bulkUpdateProductStatus({
+        active: false,
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(res.error).toBe('Unauthorized: Staff or admin access required.')
+    })
+
+    it('updates status across matching filtered products while excluding excludedIds', async () => {
+      mockStaffAuth()
+
+      const mockOrder = vi.fn().mockReturnValue({
+        range: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            ilike: vi.fn().mockResolvedValue({
+              data: [
+                { id: PROD_1, name: 'Notebook 1', slug: 'nb-1', active: true },
+                { id: PROD_2, name: 'Notebook 2', slug: 'nb-2', active: true },
+              ],
+              error: null,
+            }),
+          }),
+        }),
+      })
+
+      const mockUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockUpdate = vi.fn(() => ({ in: mockUpdateIn }))
+
+      mockFrom
+        .mockReturnValueOnce({
+          select: () => ({ order: mockOrder }),
+        })
+        .mockReturnValueOnce({
+          update: mockUpdate,
+        })
+
+      const res = await bulkUpdateProductStatus({
+        active: false,
+        selection: {
+          scope: 'filter',
+          status: 'active',
+          search: 'Notebook',
+          excludedIds: [PROD_2],
+        },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 1 })
+      expect(mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ active: false })
+      )
+      expect(mockUpdateIn).toHaveBeenCalledWith('id', [PROD_1])
+    })
+  })
+
+  describe('bulkDeleteProducts', () => {
+    it('aborts the entire batch with requiresDraftFirst if any selected product is active', async () => {
+      mockStaffAuth()
+
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          in: vi.fn().mockResolvedValue({
+            data: [
+              { id: PROD_1, name: 'Active Pen', slug: 'active-pen', active: true },
+              { id: PROD_2, name: 'Draft Eraser', slug: 'draft-eraser', active: false },
+            ],
+            error: null,
+          }),
+        }),
+      })
+
+      const res = await bulkDeleteProducts({
+        selection: { scope: 'ids', productIds: [PROD_1, PROD_2] },
+      })
+
+      expect(res.requiresDraftFirst).toBe(true)
+      expect(res.activeProductIds).toEqual([PROD_1])
+      expect(res.activeCount).toBe(1)
+      expect(mockFrom).toHaveBeenCalledTimes(2) // profiles + products resolve only, no delete
+    })
+
+    it('preserves ordered drafts and permanently deletes unordered drafts', async () => {
+      mockStaffAuth()
+
+      const mockVariantsIn = vi.fn().mockResolvedValue({ error: null })
+      const mockProductsIn = vi.fn().mockResolvedValue({ error: null })
+      const mockRemove = vi.fn().mockResolvedValue({ error: null })
+      mockStorageFrom.mockReturnValue({ remove: mockRemove })
+
+      mockFrom
+        // 1. resolve targets (both Draft)
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { id: PROD_1, name: 'Ordered Draft', slug: 'ord-draft', active: false },
+                { id: PROD_2, name: 'Unused Draft', slug: 'unused-draft', active: false },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 2. order_items check -> PROD_1 has orders
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ product_id: PROD_1 }],
+              error: null,
+            }),
+          }),
+        })
+        // 3. product_images for deletable PROD_2
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  url: 'https://proj.supabase.co/storage/v1/object/public/product-images/p2/main.jpg',
+                },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 4. product_variants delete for PROD_2
+        .mockReturnValueOnce({
+          delete: () => ({ in: mockVariantsIn }),
+        })
+        // 5. products delete for PROD_2
+        .mockReturnValueOnce({
+          delete: () => ({ in: mockProductsIn }),
+        })
+
+      const res = await bulkDeleteProducts({
+        selection: { scope: 'ids', productIds: [PROD_1, PROD_2] },
+      })
+
+      expect(res).toEqual({
+        error: null,
+        deletedCount: 1,
+        skippedOrderedCount: 1,
+        skippedOrderedNames: ['Ordered Draft'],
+      })
+      expect(mockRemove).toHaveBeenCalledWith(['p2/main.jpg'])
+      expect(mockVariantsIn).toHaveBeenCalledWith('product_id', [PROD_2])
+      expect(mockProductsIn).toHaveBeenCalledWith('id', [PROD_2])
+    })
+  })
+
+  describe('deleteCategory join-table guard', () => {
+    it('blocks deleting a category when products are assigned in product_categories', async () => {
+      mockStaffAuth()
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: vi.fn().mockResolvedValue({ count: 2, error: null }),
+        }),
+      })
+
+      const fd = new FormData()
+      fd.set('id', CAT_1)
+      const res = await deleteCategory({ error: null }, fd)
+      expect(res.error).toContain('2 products')
+    })
+  })
+})

@@ -309,6 +309,39 @@ export type Database = {
         }
         Relationships: []
       }
+      product_categories: {
+        Row: {
+          product_id: string
+          category_id: string
+          created_at: string
+        }
+        Insert: {
+          product_id: string
+          category_id: string
+          created_at?: string | null
+        }
+        Update: {
+          product_id?: string | null
+          category_id?: string | null
+          created_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'product_categories_product_id_fkey'
+            columns: ['product_id']
+            isOneToOne: false
+            referencedRelation: 'products'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'product_categories_category_id_fkey'
+            columns: ['category_id']
+            isOneToOne: false
+            referencedRelation: 'categories'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       product_images: {
         Row: {
           id: string

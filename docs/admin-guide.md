@@ -70,7 +70,7 @@ Navigate to **Admin → Products** (`/admin/products`) to view your catalog.
 1. **Basic Details**:
    - **Product Name**: e.g., *"Handcrafted Bamboo Serving Tray"*.
    - **Slug**: Auto-generated kebab-case identifier (e.g. `handcrafted-bamboo-serving-tray`).
-   - **Category**: Select the parent category from the dropdown.
+   - **Categories**: Check zero, one, or multiple categories from the **Categories** checkbox list (or click **Clear all** to unassign). Assigned categories control storefront category filtering and badges.
    - **Base Price**: Reference retail price in Bangladeshi Taka (BDT).
    - **Description**: Rich details on materials, artisan origin, dimensions, and care instructions.
    - **Visibility**: Leave **Published** off (draft) while preparing details, or toggle **Published** on to make it visible on the storefront immediately.
@@ -92,9 +92,14 @@ Navigate to **Admin → Products** (`/admin/products`) to view your catalog.
 
 4. **Saving**: Click **Create Product** (when creating) or **Save Changes** (when editing) in the sticky header.
 
-### Deactivating or Deleting a Product
-- **Deactivate (Recommended)**: Toggle `Active = false`. The product is immediately hidden from the storefront, cannot be purchased, but all historical order records remain intact.
-- **Delete**: If a product has zero historical orders, it can be permanently deleted. If customers have previously ordered this product, the system protects historical receipts by safely soft-deleting it.
+### Deactivating or Deleting Products (Draft-First Rule)
+- **Deactivate (Set Draft)**: Toggle **Status** off or use bulk **Set Draft**. Draft products are immediately hidden from the storefront and cannot be purchased, while historical orders remain intact.
+- **Draft-First Delete Guard**: Active (published) products cannot be deleted directly. Clicking **Delete** on an active product (or in a bulk selection containing active products) prompts a **Change to Draft** confirmation that switches the active product(s) to Draft while keeping your selection intact so you can click **Delete** immediately afterward.
+- **Historical Orders Protection**: Draft products with zero historical orders are permanently deleted along with their variants and storage images. Draft products referenced in existing customer orders are preserved untouched as Draft so order history is never altered.
+
+### Bulk Selection & Actions (`/admin/products`)
+- **Select Individual or All Products**: Check individual product rows, click **Select all** in the table toolbar to select the current page, or click **Select all matching products** to act across all filtered results spanning multiple pages.
+- **Bulk Actions**: With one or more products selected, use **Set Active**, **Set Draft**, **Delete** (enforces the Draft-first rule), or **Clear**.
 
 ---
 

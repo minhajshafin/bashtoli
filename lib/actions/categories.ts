@@ -8,6 +8,7 @@ import {
   slugify,
 } from '@/lib/validations/category'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
+import { isMissingProductCategoriesError } from '@/lib/utils/product-categories'
 
 export type CategoryActionState = {
   error: string | null
@@ -176,11 +177,20 @@ export async function deleteCategory(
     return { error: err instanceof Error ? err.message : 'Unauthorized.' }
   }
 
-  // Guard: count products in this category
-  const { count, error: countError } = await supabase
-    .from('products')
-    .select('id', { count: 'exact', head: true })
+  // Guard: count products linked to this category via product_categories
+  let { count, error: countError } = await supabase
+    .from('product_categories')
+    .select('product_id', { count: 'exact', head: true })
     .eq('category_id', id)
+
+  if (isMissingProductCategoriesError(countError)) {
+    const legacyRes = await supabase
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', id)
+    count = legacyRes.count
+    countError = legacyRes.error
+  }
 
   if (countError) {
     return { error: 'Could not verify associated products. Please try again.' }

@@ -35,6 +35,15 @@ async function seed() {
   })
   if (prodError) throw prodError
 
+  const { error: prodCatError } = await supabase.from('product_categories').upsert(
+    {
+      product_id: 'f1111111-1111-1111-1111-111111111111',
+      category_id: 'c1111111-1111-1111-1111-111111111111',
+    },
+    { onConflict: 'product_id,category_id' }
+  )
+  if (prodCatError) throw prodCatError
+
   console.log('Seeding E2E test database variants...')
   // 3. Insert E2E Test Variant
   const { error: varError } = await supabase.from('product_variants').upsert({

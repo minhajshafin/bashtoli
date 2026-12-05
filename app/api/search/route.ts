@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server'
 import { createPublicClient } from '@/lib/supabase/server'
 import { checkSearchRateLimit } from '@/lib/supabase/rate-limit'
+import {
+  formatCategoryNames,
+  isMissingProductCategoriesError,
+  normalizeProductCategories,
+  type CategorySummary,
+  type JoinedProductCategoryRow,
+} from '@/lib/utils/product-categories'
 
 export async function GET(request: Request) {
   // Apply per-IP rate limiter (prefix rl:search, 30 req / 60 s)
@@ -29,20 +36,41 @@ export async function GET(request: Request) {
 
   try {
     const supabase = createPublicClient()
-    const { data, error } = await supabase
-      .from('products')
-      .select(`
-        id,
-        name,
-        slug,
-        base_price,
-        categories:category_id (name, slug),
-        product_images (url, sort_order)
-      `)
-      .eq('active', true)
-      .ilike('name', `%${escapedQ}%`)
-      .order('created_at', { ascending: false })
-      .limit(6)
+    const runSearch = (withJoinTable: boolean) =>
+      supabase
+        .from('products')
+        .select(
+          withJoinTable
+            ? `
+                id,
+                name,
+                slug,
+                base_price,
+                categories:category_id (id, name, slug, sort_order),
+                product_categories (categories (id, name, slug, sort_order)),
+                product_images (url, sort_order)
+              `
+            : `
+                id,
+                name,
+                slug,
+                base_price,
+                categories:category_id (id, name, slug, sort_order),
+                product_images (url, sort_order)
+              `
+        )
+        .eq('active', true)
+        .ilike('name', `%${escapedQ}%`)
+        .order('created_at', { ascending: false })
+        .limit(6)
+
+    let { data, error } = await runSearch(true)
+
+    if (isMissingProductCategoriesError(error)) {
+      const fallbackRes = await runSearch(false)
+      data = fallbackRes.data as typeof data
+      error = fallbackRes.error
+    }
 
     if (error) {
       console.error('Search API query error:', error)
@@ -54,7 +82,8 @@ export async function GET(request: Request) {
       name: string
       slug: string
       base_price: number
-      categories: { name: string; slug: string } | null
+      categories: CategorySummary | null
+      product_categories?: JoinedProductCategoryRow[] | null
       product_images: Array<{ url: string; sort_order: number }> | null
     }
 
@@ -62,13 +91,18 @@ export async function GET(request: Request) {
     const formatted = items.map((item) => {
       const images = item.product_images ? [...item.product_images] : []
       images.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      const assignedCategories = normalizeProductCategories<CategorySummary>({
+        categories: item.categories,
+        product_categories: item.product_categories,
+      })
 
       return {
         id: item.id,
         name: item.name,
         slug: item.slug,
         price: item.base_price,
-        categoryName: item.categories?.name || null,
+        categoryName:
+          formatCategoryNames(assignedCategories, item.categories?.name || '') || null,
         imageUrl: images[0]?.url || null,
       }
     })

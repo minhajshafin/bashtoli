@@ -552,6 +552,14 @@ export async function executeImport({
 
       const productId = productRow.id
 
+      // 3.1b Sync product_categories join row
+      await supabase
+        .from('product_categories')
+        .upsert(
+          { product_id: productId, category_id: categoryId },
+          { onConflict: 'product_id,category_id' }
+        )
+
       // 3.2 Product Images
       await supabase.from('product_images').delete().eq('product_id', productId)
 

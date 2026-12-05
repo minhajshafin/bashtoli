@@ -144,35 +144,80 @@ export function ProductSidebarCards({
         )}
       </div>
 
-      {/* Category */}
-      <div className="rounded-2xl border border-adm-border bg-adm-surface p-5 shadow-subtle space-y-3.5">
-        <h2 className="text-sm font-semibold text-adm-fg">Category</h2>
-
-        <div className="space-y-1.5">
-          <label htmlFor="product-category" className="sr-only">
-            Category
-          </label>
-          <select
-            id="product-category"
-            name="category_id"
-            value={formData.category_id}
-            onChange={(e) => onFieldChange('category_id', e.target.value)}
-            className="block w-full min-h-[44px] rounded-xl border border-adm-input-border px-3.5 py-2.5 text-sm font-medium text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1 bg-adm-surface transition-colors cursor-pointer"
+      {/* Categories */}
+      <fieldset
+        aria-labelledby="product-categories-legend"
+        className="rounded-2xl border border-adm-border bg-adm-surface p-5 shadow-subtle space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <legend
+            id="product-categories-legend"
+            className="text-sm font-semibold text-adm-fg float-none"
           >
-            <option value="">Uncategorised</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.name}
-              </option>
-            ))}
-          </select>
-          {activeFieldErrors?.category_id && (
-            <p className="text-xs text-adm-danger font-medium">
-              {activeFieldErrors.category_id[0]}
-            </p>
-          )}
+            Categories
+          </legend>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-adm-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-adm-muted border border-adm-border tabular-nums">
+              {formData.category_ids.length} selected
+            </span>
+            {formData.category_ids.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onFieldChange('category_ids', [])}
+                className="text-xs font-medium text-adm-muted hover:text-adm-fg transition-colors cursor-pointer"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+
+        <input type="hidden" name="category_ids_present" value="1" />
+
+        {categories.length === 0 ? (
+          <p className="text-xs text-adm-muted">No categories available yet.</p>
+        ) : (
+          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+            {categories.map((cat) => {
+              const checked = formData.category_ids.includes(cat.id)
+              const inputId = `product-category-${cat.id}`
+              return (
+                <label
+                  key={cat.id}
+                  htmlFor={inputId}
+                  className={`flex items-center gap-3 min-h-[44px] px-3 py-2 rounded-xl border text-sm font-medium transition-colors cursor-pointer ${
+                    checked
+                      ? 'border-adm-accent-border bg-adm-accent-tint/50 text-adm-fg'
+                      : 'border-adm-border bg-adm-surface-2/40 text-adm-fg-2 hover:bg-adm-surface-2'
+                  }`}
+                >
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    name="category_ids"
+                    value={cat.id}
+                    checked={checked}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? Array.from(new Set([...formData.category_ids, cat.id]))
+                        : formData.category_ids.filter((id) => id !== cat.id)
+                      onFieldChange('category_ids', next)
+                    }}
+                    className="h-4 w-4 shrink-0 rounded border-adm-input-border accent-adm-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-2"
+                  />
+                  <span className="truncate">{cat.name}</span>
+                </label>
+              )
+            })}
+          </div>
+        )}
+
+        {(activeFieldErrors?.category_ids || activeFieldErrors?.category_id) && (
+          <p className="text-xs text-adm-danger font-medium">
+            {activeFieldErrors.category_ids?.[0] ?? activeFieldErrors.category_id?.[0]}
+          </p>
+        )}
+      </fieldset>
 
       {/* Danger Zone in Edit Mode */}
       {mode === 'edit' && product && (

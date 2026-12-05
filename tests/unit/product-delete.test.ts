@@ -51,7 +51,31 @@ describe('deleteProduct server action', () => {
     expect(res.error).toBe('Unauthorized: Staff or admin access required.')
   })
 
-  it('soft-deletes product when order history exists (sets active = false)', async () => {
+  it('blocks deletion when product is still active (requires Draft first)', async () => {
+    mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'admin-1' } } })
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'admin' } }),
+        }),
+      }),
+    })
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { id: 'prod-active', active: true, slug: 'brass-pen' },
+            error: null,
+          }),
+        }),
+      }),
+    })
+
+    const res = await deleteProduct('prod-active')
+    expect(res.error).toBe('Active products cannot be deleted. Change the product to Draft first.')
+  })
+
+  it('keeps draft product as Draft without deleting when order history exists', async () => {
     // 1. Auth check
     mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'admin-1' } } })
     // Profile role
@@ -59,6 +83,17 @@ describe('deleteProduct server action', () => {
       select: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({
           maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'admin' } }),
+        }),
+      }),
+    })
+    // Product row (Draft)
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { id: 'prod-ordered', active: false, slug: 'ordered-pen' },
+            error: null,
+          }),
         }),
       }),
     })
@@ -70,28 +105,30 @@ describe('deleteProduct server action', () => {
       }),
     })
 
-    // 3. update product (active = false)
-    const mockUpdateEq = vi.fn().mockResolvedValue({ error: null })
-    const mockUpdate = vi.fn().mockReturnValue({ eq: mockUpdateEq })
-    mockFrom.mockReturnValueOnce({
-      update: mockUpdate,
-    })
-
     const res = await deleteProduct('prod-ordered')
-    expect(res.error).toBeNull()
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ active: false })
+    expect(res.error).toBe(
+      'Cannot permanently delete: product appears in existing orders (kept as Draft).'
     )
-    expect(mockUpdateEq).toHaveBeenCalledWith('id', 'prod-ordered')
   })
 
-  it('hard-deletes variants first and then product when no order history exists', async () => {
+  it('hard-deletes variants first and then draft product when no order history exists', async () => {
     // 1. Auth check
     mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'admin-1' } } })
     mockFrom.mockReturnValueOnce({
       select: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({
           maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'admin' } }),
+        }),
+      }),
+    })
+    // Product row (Draft)
+    mockFrom.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { id: 'prod-new', active: false, slug: 'new-pen' },
+            error: null,
+          }),
         }),
       }),
     })

@@ -10,6 +10,7 @@ import { useCart } from '@/lib/cart/cart-context'
 import { useToast } from '@/components/ui/toast'
 import { startRouteProgress } from '@/components/storefront/route-progress-bar'
 import { formatPrice } from '@/lib/utils/format-price'
+import { formatCategoryNames } from '@/lib/utils/product-categories'
 
 interface ProductCardProps {
   product: ProductWithDetails
@@ -277,7 +278,10 @@ export const ProductCard = React.memo(function ProductCard({ product, loading = 
         <div>
           {/* Category line */}
           <p className="text-[10px] font-sans font-medium tracking-[0.08em] uppercase text-forest-500/80 truncate mb-1">
-            {product.categories?.name || 'Artisanal Goods'}
+            {formatCategoryNames(
+              product.productCategories ?? [],
+              product.categories?.name || 'Artisanal Goods'
+            )}
           </p>
 
           {/* Product Title (Plus Jakarta Sans, crisp and legible) */}

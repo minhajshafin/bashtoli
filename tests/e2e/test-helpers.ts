@@ -94,6 +94,16 @@ export async function ensureTestCatalog(): Promise<void> {
   })
   if (prodErr) console.warn('Catalog seed error (product):', prodErr.message)
 
+  // 2b. Ensure test product category association
+  const { error: prodCatErr } = await supabase.from('product_categories').upsert(
+    {
+      product_id: 'f1111111-1111-1111-1111-111111111111',
+      category_id: 'c1111111-1111-1111-1111-111111111111',
+    },
+    { onConflict: 'product_id,category_id' }
+  )
+  if (prodCatErr) console.warn('Catalog seed error (product_categories):', prodCatErr.message)
+
   // 3. Ensure test variant with positive stock
   const { error: varErr } = await supabase.from('product_variants').upsert({
     id: 'd1111111-1111-1111-1111-111111111111',

@@ -68,8 +68,9 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       const mockEq = vi.fn(() => ({ ilike: mockIlike }))
       const mockRange = vi.fn(() => ({ eq: mockEq }))
       const mockOrder = vi.fn(() => ({ range: mockRange }))
+      const mockSelect = vi.fn(() => ({ order: mockOrder }))
       mockServerFrom.mockReturnValueOnce({
-        select: () => ({ order: mockOrder }),
+        select: mockSelect,
       })
 
       const res = await fetchAdminProducts({
@@ -77,6 +78,11 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
         search: '  Pen ',
         page: 0,
       })
+
+      expect(mockSelect).toHaveBeenCalledWith(
+        '*, categories:category_id(*), product_categories(categories(*))',
+        { count: 'exact' }
+      )
 
       expect(mockRange).toHaveBeenCalledWith(0, ADMIN_PRODUCTS_PAGE_SIZE - 1)
       expect(mockEq).toHaveBeenCalledWith('active', true)
@@ -119,6 +125,8 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
         productMissing?: boolean
         variantsError?: string
         withOptions?: boolean
+        linkedCategoryIds?: string[]
+        legacyCategoryId?: string | null
       }) => {
         mockServerFrom
           // 1. product
@@ -128,7 +136,14 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
                 single: vi.fn().mockResolvedValue(
                   overrides?.productMissing
                     ? { data: null, error: { message: 'Not found' } }
-                    : { data: { id: 'p1', name: 'Journal' }, error: null }
+                    : {
+                        data: {
+                          id: 'p1',
+                          name: 'Journal',
+                          category_id: overrides?.legacyCategoryId ?? null,
+                        },
+                        error: null,
+                      }
                 ),
               }),
             }),
@@ -172,6 +187,15 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
               }),
             }),
           })
+          // 6. product_categories
+          .mockReturnValueOnce({
+            select: () => ({
+              eq: vi.fn().mockResolvedValue({
+                data: (overrides?.linkedCategoryIds ?? []).map((category_id) => ({ category_id })),
+                error: null,
+              }),
+            }),
+          })
       }
 
       buildDetailQueries({ productMissing: true })
@@ -180,7 +204,7 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       buildDetailQueries({ variantsError: 'variants broken' })
       await expect(fetchAdminProductDetail('p1')).rejects.toThrow('Failed to load variants: variants broken')
 
-      buildDetailQueries({ withOptions: true })
+      buildDetailQueries({ withOptions: true, linkedCategoryIds: ['c1', 'c2'] })
       mockServerFrom.mockReturnValueOnce({
         select: () => ({
           in: () => ({
@@ -198,6 +222,7 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       const detail = await fetchAdminProductDetail('p1')
       expect(detail).toMatchObject({
         product: { id: 'p1', name: 'Journal' },
+        selectedCategoryIds: ['c1', 'c2'],
         options: [{ name: 'Size', values: ['A5', 'B5'] }],
         variants: [{ id: 'v1', price: 300 }],
         images: [{ id: 'img1', url: '/j.jpg' }],
@@ -356,45 +381,68 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
     })
 
     it('getAdminCategoryCollageData splits/sorts featured and available, and getFeaturedCollageCategories falls back when none featured', async () => {
-      mockServerFrom.mockReturnValueOnce({
-        select: () => ({
-          order: vi.fn().mockResolvedValue({
+      mockServerFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            order: vi.fn().mockResolvedValue({
+              data: [
+                { id: 'c2', name: 'Inks', slug: 'inks', image_url: null, is_featured: true, featured_order: 2 },
+                { id: 'c1', name: 'Pens', slug: 'pens', image_url: '/p.jpg', is_featured: true, featured_order: 1 },
+                { id: 'c3', name: 'Paper', slug: 'paper', image_url: null, is_featured: false, featured_order: 0 },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: vi.fn().mockResolvedValue({
             data: [
-              { id: 'c2', name: 'Inks', slug: 'inks', image_url: null, is_featured: true, featured_order: 2, products: [{ count: 5 }] },
-              { id: 'c1', name: 'Pens', slug: 'pens', image_url: '/p.jpg', is_featured: true, featured_order: 1, products: [{ count: 8 }] },
-              { id: 'c3', name: 'Paper', slug: 'paper', image_url: null, is_featured: false, featured_order: 0, products: [{ count: 12 }] },
+              { category_id: 'c1', product_id: 'p1' },
+              { category_id: 'c1', product_id: 'p2' },
+              { category_id: 'c1', product_id: 'p2' },
+              { category_id: 'c2', product_id: 'p3' },
             ],
             error: null,
           }),
-        }),
-      })
+        })
 
       const collage = await getAdminCategoryCollageData()
       expect(collage.error).toBeNull()
       expect(collage.featured.map((c) => c.id)).toEqual(['c1', 'c2'])
-      expect(collage.featured[0].product_count).toBe(8)
+      expect(collage.featured[0].product_count).toBe(2)
+      expect(collage.featured[1].product_count).toBe(1)
       expect(collage.available.map((c) => c.id)).toEqual(['c3'])
 
       mockPublicFrom
         .mockReturnValueOnce({
           select: () => ({
             eq: () => ({
-              eq: () => ({
-                order: () => ({
-                  limit: vi.fn().mockResolvedValue({ data: [], error: null }),
-                }),
+              order: () => ({
+                limit: vi.fn().mockResolvedValue({ data: [], error: null }),
               }),
             }),
           }),
         })
         .mockReturnValueOnce({
           select: () => ({
-            eq: () => ({
-              order: () => ({
-                limit: vi.fn().mockResolvedValue({
-                  data: [{ id: 'c-fb', name: 'Fallback', slug: 'fallback', image_url: null, products: [{ count: 3 }] }],
-                  error: null,
-                }),
+            order: () => ({
+              limit: vi.fn().mockResolvedValue({
+                data: [{ id: 'c-fb', name: 'Fallback', slug: 'fallback', image_url: null }],
+                error: null,
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: () => ({
+              eq: vi.fn().mockResolvedValue({
+                data: [
+                  { category_id: 'c-fb', product_id: 'p1' },
+                  { category_id: 'c-fb', product_id: 'p2' },
+                  { category_id: 'c-fb', product_id: 'p3' },
+                ],
+                error: null,
               }),
             }),
           }),

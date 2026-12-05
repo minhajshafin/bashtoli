@@ -2,10 +2,45 @@ import { createPublicClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
 import { unstable_cache } from 'next/cache'
 
+import {
+  getPrimaryCategory,
+  isMissingProductCategoriesError,
+  normalizeProductCategories,
+  type CategoryRow,
+  type JoinedProductCategoryRow,
+} from '@/lib/utils/product-categories'
+
 export type ProductWithDetails = Database['public']['Tables']['products']['Row'] & {
   product_variants: Database['public']['Tables']['product_variants']['Row'][]
   product_images: Database['public']['Tables']['product_images']['Row'][]
   categories: Database['public']['Tables']['categories']['Row'] | null
+  productCategories?: Database['public']['Tables']['categories']['Row'][]
+}
+
+type RawStorefrontProductRow = Database['public']['Tables']['products']['Row'] & {
+  product_variants: Database['public']['Tables']['product_variants']['Row'][]
+  product_images: Database['public']['Tables']['product_images']['Row'][]
+  categories: CategoryRow | CategoryRow[] | null
+  product_categories?: JoinedProductCategoryRow[] | null
+}
+
+function hydrateStorefrontProducts(
+  rows: RawStorefrontProductRow[],
+  linksByProductId?: Map<string, JoinedProductCategoryRow[]>
+): ProductWithDetails[] {
+  return rows.map((item) => {
+    const productCategories = normalizeProductCategories({
+      categories: item.categories,
+      product_categories: linksByProductId
+        ? linksByProductId.get(item.id) ?? []
+        : item.product_categories,
+    })
+    return {
+      ...item,
+      categories: getPrimaryCategory(item.categories, productCategories),
+      productCategories,
+    }
+  })
 }
 
 interface GetStorefrontProductsParams {
@@ -29,23 +64,8 @@ const fetchStorefrontProductsFromDb = async (
   const supabase = createPublicClient()
   const offset = (page - 1) * limit
 
-  // Create base query
-  // PostgREST !inner filter ensures that only products with at least one active variant are fetched.
-  let query = supabase
-    .from('products')
-    .select(
-      `
-        *,
-        product_variants!inner(*),
-        product_images(*),
-        categories:category_id(*)
-      `,
-      { count: 'exact' }
-    )
-    .eq('active', true)
-    .eq('product_variants.active', true)
-
-  // 1. Filter by category if slug is provided
+  // 1. Resolve optional category slug filter before building the query
+  let categoryIdFilter: string | null = null
   if (categorySlug) {
     const { data: category } = await supabase
       .from('categories')
@@ -56,39 +76,101 @@ const fetchStorefrontProductsFromDb = async (
     if (!category) {
       return { products: [], totalCount: 0 }
     }
-    query = query.eq('category_id', category.id)
+    categoryIdFilter = category.id
   }
 
-  // 2. Filter by name search if provided
-  if (search && search.trim()) {
-    query = query.ilike('name', `%${search.trim()}%`)
+  const buildStorefrontProductsQuery = (withJoinTable: boolean) => {
+    const selectColumns = withJoinTable
+      ? categoryIdFilter
+        ? `
+            *,
+            product_variants!inner(*),
+            product_images(*),
+            categories:category_id(*),
+            product_categories!inner(category_id)
+          `
+        : `
+            *,
+            product_variants!inner(*),
+            product_images(*),
+            categories:category_id(*),
+            product_categories(categories(*))
+          `
+      : `
+          *,
+          product_variants!inner(*),
+          product_images(*),
+          categories:category_id(*)
+        `
+
+    let q = supabase
+      .from('products')
+      .select(selectColumns, { count: 'exact' })
+      .eq('active', true)
+      .eq('product_variants.active', true)
+
+    if (categoryIdFilter) {
+      q = withJoinTable
+        ? q.eq('product_categories.category_id', categoryIdFilter)
+        : q.eq('category_id', categoryIdFilter)
+    }
+
+    if (search && search.trim()) {
+      q = q.ilike('name', `%${search.trim()}%`)
+    }
+
+    if (sort === 'price-asc') {
+      q = q.order('base_price', { ascending: true })
+    } else if (sort === 'price-desc') {
+      q = q.order('base_price', { ascending: false })
+    } else if (sort === 'featured') {
+      q = q.order('featured', { ascending: false }).order('created_at', { ascending: false })
+    } else {
+      q = q.order('created_at', { ascending: false })
+    }
+
+    return q
+      .order('sort_order', { referencedTable: 'product_images', ascending: true })
+      .range(offset, offset + limit - 1)
   }
 
-  // 3. Sorting & Pagination
-  if (sort === 'price-asc') {
-    query = query.order('base_price', { ascending: true })
-  } else if (sort === 'price-desc') {
-    query = query.order('base_price', { ascending: false })
-  } else if (sort === 'featured') {
-    query = query.order('featured', { ascending: false }).order('created_at', { ascending: false })
-  } else {
-    // 'new' — newest first (default)
-    query = query.order('created_at', { ascending: false })
+  let { data, count, error } = await buildStorefrontProductsQuery(true)
+
+  if (isMissingProductCategoriesError(error)) {
+    const fallbackRes = await buildStorefrontProductsQuery(false)
+    data = fallbackRes.data
+    count = fallbackRes.count
+    error = fallbackRes.error
   }
-
-  query = query
-    .order('sort_order', { referencedTable: 'product_images', ascending: true })
-    .range(offset, offset + limit - 1)
-
-  const { data, count, error } = await query
 
   if (error) {
     console.error('Error fetching storefront products:', error)
     return { products: [], totalCount: 0 }
   }
 
+  const rawProducts = (data || []) as unknown as RawStorefrontProductRow[]
+  let linksByProductId: Map<string, JoinedProductCategoryRow[]> | undefined
+
+  if (categoryIdFilter && rawProducts.length > 0) {
+    const productIds = rawProducts.map((item) => item.id)
+    const { data: linkRows } = await supabase
+      .from('product_categories')
+      .select('product_id, category_id, categories(*)')
+      .in('product_id', productIds)
+
+    linksByProductId = new Map<string, JoinedProductCategoryRow[]>()
+    for (const row of linkRows ?? []) {
+      const existing = linksByProductId.get(row.product_id) ?? []
+      existing.push({
+        category_id: row.category_id,
+        categories: row.categories as unknown as CategoryRow | CategoryRow[] | null,
+      })
+      linksByProductId.set(row.product_id, existing)
+    }
+  }
+
   return {
-    products: (data as unknown as ProductWithDetails[]) || [],
+    products: hydrateStorefrontProducts(rawProducts, linksByProductId),
     totalCount: count || 0,
   }
 }
@@ -137,32 +219,67 @@ export const getStorefrontCategories = unstable_cache(
   async (): Promise<StorefrontCategoryItem[]> => {
     const supabase = createPublicClient()
 
-    const { data: categories, error } = await supabase
-      .from('categories')
-      .select('id, name, slug, sort_order, products(count)')
-      .eq('products.active', true)
-      .order('sort_order', { ascending: true })
+    const [{ data: categories, error }, { data: linkRows, error: linkErr }] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('id, name, slug, sort_order')
+        .order('sort_order', { ascending: true }),
+      supabase
+        .from('product_categories')
+        .select('category_id, product_id, products!inner(active)')
+        .eq('products.active', true),
+    ])
+
+    if (isMissingProductCategoriesError(linkErr)) {
+      const { data: legacyCats, error: legacyErr } = await supabase
+        .from('categories')
+        .select('id, name, slug, sort_order, products(count)')
+        .eq('products.active', true)
+        .order('sort_order', { ascending: true })
+
+      if (legacyErr || !legacyCats) {
+        console.error('Error fetching storefront categories:', legacyErr)
+        return []
+      }
+
+      return (legacyCats as unknown as Array<{
+        id: string
+        name: string
+        slug: string
+        sort_order: number
+        products?: Array<{ count: number }> | null
+      }>).map((category) => ({
+        id: category.id,
+        name: category.name,
+        slug: category.slug,
+        sort_order: category.sort_order,
+        activeProductsCount: category.products?.[0]?.count ?? 0,
+      }))
+    }
 
     if (error || !categories) {
       console.error('Error fetching storefront categories:', error)
       return []
     }
 
-    return (categories as unknown as Array<{
-      id: string
-      name: string
-      slug: string
-      sort_order: number
-      products?: Array<{ count: number }> | null
-    }>).map((category) => {
-      return {
-        id: category.id,
-        name: category.name,
-        slug: category.slug,
-        sort_order: category.sort_order,
-        activeProductsCount: category.products?.[0]?.count ?? 0,
+    const activeProductsByCategory = new Map<string, Set<string>>()
+    for (const row of linkRows ?? []) {
+      if (!row.category_id || !row.product_id) continue
+      let set = activeProductsByCategory.get(row.category_id)
+      if (!set) {
+        set = new Set<string>()
+        activeProductsByCategory.set(row.category_id, set)
       }
-    })
+      set.add(row.product_id)
+    }
+
+    return categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      sort_order: category.sort_order,
+      activeProductsCount: activeProductsByCategory.get(category.id)?.size ?? 0,
+    }))
   },
   ['storefront-categories'],
   {
@@ -181,21 +298,42 @@ export const getFeaturedProducts = unstable_cache(
     const supabase = createPublicClient()
 
     // 1. Fetch featured, active products with variants and images
-    const { data: featured, error } = await supabase
+    const featuredRes = await supabase
       .from('products')
       .select(`
         *,
         product_variants!inner(*),
         product_images(*),
-        categories:category_id(*)
+        categories:category_id(*),
+        product_categories(categories(*))
       `)
       .eq('active', true)
       .eq('product_variants.active', true)
       .eq('featured', true)
       .order('created_at', { ascending: false })
 
+    let featured = featuredRes.data as unknown[] | null
+    let error = featuredRes.error
+
+    if (isMissingProductCategoriesError(error)) {
+      const fallbackFeatured = await supabase
+        .from('products')
+        .select(`
+          *,
+          product_variants!inner(*),
+          product_images(*),
+          categories:category_id(*)
+        `)
+        .eq('active', true)
+        .eq('product_variants.active', true)
+        .eq('featured', true)
+        .order('created_at', { ascending: false })
+      featured = fallbackFeatured.data as unknown[] | null
+      error = fallbackFeatured.error
+    }
+
     if (!error && featured && featured.length > 0) {
-      return featured as unknown as ProductWithDetails[]
+      return hydrateStorefrontProducts(featured as unknown as RawStorefrontProductRow[])
     }
 
     if (error) {
@@ -203,25 +341,46 @@ export const getFeaturedProducts = unstable_cache(
     }
 
     // 2. Fallback: 4 newest active products
-    const { data: newest, error: newestError } = await supabase
+    const newestRes = await supabase
       .from('products')
       .select(`
         *,
         product_variants!inner(*),
         product_images(*),
-        categories:category_id(*)
+        categories:category_id(*),
+        product_categories(categories(*))
       `)
       .eq('active', true)
       .eq('product_variants.active', true)
       .order('created_at', { ascending: false })
       .limit(4)
 
+    let newest = newestRes.data as unknown[] | null
+    let newestError = newestRes.error
+
+    if (isMissingProductCategoriesError(newestError)) {
+      const fallbackNewest = await supabase
+        .from('products')
+        .select(`
+          *,
+          product_variants!inner(*),
+          product_images(*),
+          categories:category_id(*)
+        `)
+        .eq('active', true)
+        .eq('product_variants.active', true)
+        .order('created_at', { ascending: false })
+        .limit(4)
+      newest = fallbackNewest.data as unknown[] | null
+      newestError = fallbackNewest.error
+    }
+
     if (newestError) {
       console.error('Error fetching featured fallback products:', newestError)
       return []
     }
 
-    return (newest as unknown as ProductWithDetails[]) || []
+    return hydrateStorefrontProducts((newest || []) as unknown as RawStorefrontProductRow[])
   },
   ['storefront-featured-products'],
   {

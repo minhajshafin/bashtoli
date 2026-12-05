@@ -9,6 +9,7 @@ import {
   type ProductActionState,
 } from '@/lib/actions/products'
 import { deleteProduct } from '@/lib/actions/product-delete'
+import { toggleProductActive } from '@/lib/actions/product-status'
 import { slugify } from '@/lib/validations/category'
 import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
 import { useToast } from '@/components/ui/toast'
@@ -26,15 +27,24 @@ type ProductRow = Database['public']['Tables']['products']['Row']
 
 const initialState: ProductActionState = { error: null }
 
+function sameCategorySelection(a: string[], b: string[]): boolean {
+  const left = Array.from(new Set(a)).sort()
+  const right = Array.from(new Set(b)).sort()
+  if (left.length !== right.length) return false
+  return left.every((val, idx) => val === right[idx])
+}
+
 export function ProductForm({
   mode,
   product,
   categories,
+  selectedCategoryIds,
   children,
 }: {
   mode: 'create' | 'edit'
   product?: ProductRow
   categories: CategoryRow[]
+  selectedCategoryIds?: string[]
   children?: React.ReactNode
 }) {
   const router = useRouter()
@@ -47,11 +57,21 @@ export function ProductForm({
     initialState
   )
 
+  const resolvedInitialCategoryIds = Array.from(
+    new Set(
+      selectedCategoryIds && selectedCategoryIds.length > 0
+        ? selectedCategoryIds
+        : product?.category_id
+          ? [product.category_id]
+          : []
+    )
+  )
+
   const initialValues: ProductFormValues = {
     name: product?.name ?? '',
     slug: product?.slug ?? '',
     description: product?.description ?? '',
-    category_id: product?.category_id ?? '',
+    category_ids: resolvedInitialCategoryIds,
     base_price:
       product?.base_price !== undefined && product?.base_price !== null
         ? String(product.base_price)
@@ -78,13 +98,22 @@ export function ProductForm({
     []
   )
 
+  const [prevProductActive, setPrevProductActive] = useState(Boolean(product?.active))
+  const [isActiveInDb, setIsActiveInDb] = useState(Boolean(product?.active))
+  if (prevProductActive !== Boolean(product?.active)) {
+    setPrevProductActive(Boolean(product?.active))
+    setIsActiveInDb(Boolean(product?.active))
+  }
+
   const isProductDirty =
     mode === 'create'
-      ? formData.name.trim().length > 0 || formData.base_price.length > 0
+      ? formData.name.trim().length > 0 ||
+        formData.base_price.length > 0 ||
+        formData.category_ids.length > 0
       : formData.name !== baselineValues.name ||
         formData.slug !== baselineValues.slug ||
         formData.description !== baselineValues.description ||
-        formData.category_id !== baselineValues.category_id ||
+        !sameCategorySelection(formData.category_ids, baselineValues.category_ids) ||
         formData.base_price !== baselineValues.base_price ||
         formData.active !== baselineValues.active ||
         formData.featured !== baselineValues.featured
@@ -179,7 +208,10 @@ export function ProductForm({
       fd.set('name', formData.name)
       fd.set('slug', formData.slug)
       fd.set('description', formData.description)
-      fd.set('category_id', formData.category_id)
+      fd.set('category_ids_present', '1')
+      for (const categoryId of formData.category_ids) {
+        fd.append('category_ids', categoryId)
+      }
       fd.set('base_price', formData.base_price)
       if (formData.active) fd.set('active', 'on')
       if (formData.featured) fd.set('featured', 'on')
@@ -190,6 +222,7 @@ export function ProductForm({
         setServerState(res)
       } else {
         setBaselineValues(formData)
+        setIsActiveInDb(formData.active)
         setServerState(initialState)
       }
     }
@@ -215,10 +248,39 @@ export function ProductForm({
   async function handleDeleteProduct() {
     if (!product) return
 
+    if (isActiveInDb) {
+      const changeToDraft = await confirm({
+        title: `Change "${product.name}" to Draft first?`,
+        description:
+          'Active products cannot be deleted directly. Change it to Draft first, then click Delete Product again to remove it.',
+        confirmText: 'Change to Draft',
+        cancelText: 'Keep Active',
+        variant: 'warning',
+      })
+
+      if (!changeToDraft) return
+
+      setIsDeleting(true)
+      const statusRes = await toggleProductActive(product.id, false)
+      setIsDeleting(false)
+
+      if (statusRes.error) {
+        toast(statusRes.error, 'error')
+        return
+      }
+
+      setIsActiveInDb(false)
+      setFormData((prev) => ({ ...prev, active: false }))
+      setBaselineValues((prev) => ({ ...prev, active: false }))
+      toast(`"${product.name}" moved to Draft. Click Delete Product to delete.`, 'success')
+      router.refresh()
+      return
+    }
+
     const ok = await confirm({
       title: `Delete product "${product.name}"?`,
       description:
-        'This action is protected. If this product has existing customer orders, the deletion will be safely blocked to preserve financial history. Otherwise, it will be soft-deleted from the store catalog.',
+        'Products with existing customer orders cannot be deleted and will be kept as Draft. Otherwise, this product will be permanently removed from the catalog.',
       confirmText: 'Delete Product',
       cancelText: 'Keep Product',
       variant: 'danger',

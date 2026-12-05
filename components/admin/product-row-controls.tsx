@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Star, Trash2 } from 'lucide-react'
 import {
   toggleProductActive,
@@ -14,13 +15,20 @@ export function SmartStatusToggle({
   id,
   name,
   active,
+  onActiveChange,
 }: {
   id: string
   name: string
   active: boolean
+  onActiveChange?: (nextActive: boolean) => void
 }) {
   const { toast } = useToast()
+  const [prevActive, setPrevActive] = useState(active)
   const [isActive, setIsActive] = useState(active)
+  if (prevActive !== active) {
+    setPrevActive(active)
+    setIsActive(active)
+  }
   const [isPending, setIsPending] = useState(false)
 
   async function handleToggle() {
@@ -32,6 +40,8 @@ export function SmartStatusToggle({
     if (res.error) {
       toast(res.error, 'error')
       setIsActive(prevVal)
+    } else {
+      onActiveChange?.(nextVal)
     }
     setIsPending(false)
   }
@@ -72,7 +82,12 @@ export function FeaturedToggle({
   featured: boolean
 }) {
   const { toast } = useToast()
+  const [prevFeatured, setPrevFeatured] = useState(featured)
   const [isFeatured, setIsFeatured] = useState(featured)
+  if (prevFeatured !== featured) {
+    setPrevFeatured(featured)
+    setIsFeatured(featured)
+  }
   const [isPending, setIsPending] = useState(false)
 
   async function handleToggle() {
@@ -111,12 +126,50 @@ export function FeaturedToggle({
   )
 }
 
-export function DeleteProductButton({ id, name }: { id: string; name: string }) {
+export function DeleteProductButton({
+  id,
+  name,
+  active = false,
+  onMovedToDraft,
+}: {
+  id: string
+  name: string
+  active?: boolean
+  onMovedToDraft?: () => void
+}) {
+  const router = useRouter()
+  const { toast } = useToast()
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const confirm = useAdminConfirm()
 
   async function handleDelete() {
+    if (active) {
+      const changeToDraft = await confirm({
+        title: `Change "${name}" to Draft first?`,
+        description:
+          'Active products cannot be deleted directly. Move it to Draft first, then click Delete again.',
+        confirmText: 'Change to Draft',
+        cancelText: 'Keep Active',
+        variant: 'warning',
+      })
+      if (!changeToDraft) return
+
+      setIsPending(true)
+      setError(null)
+      const statusRes = await toggleProductActive(id, false)
+      setIsPending(false)
+      if (statusRes.error) {
+        setError(statusRes.error)
+        return
+      }
+
+      toast(`"${name}" moved to Draft. Click Delete again to delete.`, 'success')
+      onMovedToDraft?.()
+      router.refresh()
+      return
+    }
+
     const ok = await confirm({
       title: `Delete "${name}"?`,
       description:
@@ -133,6 +186,9 @@ export function DeleteProductButton({ id, name }: { id: string; name: string }) 
     const res = await deleteProduct(id)
     if (res.error) {
       setError(res.error)
+    } else {
+      toast(`Deleted "${name}".`, 'success')
+      router.refresh()
     }
     setIsPending(false)
   }

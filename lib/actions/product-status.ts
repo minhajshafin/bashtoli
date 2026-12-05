@@ -1,10 +1,8 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
-
-const PRODUCTS_PATH = '/admin/products'
+import { revalidateProductCatalog } from '@/lib/actions/product-helpers'
 
 /**
  * Server Action: Toggle the active state of a product directly.
@@ -30,11 +28,7 @@ export async function toggleProductActive(
     return { error: `Failed to toggle active state: ${error.message}` }
   }
 
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  revalidateProductCatalog({ productId, includeCategories: true })
   return { error: null }
 }
 
@@ -62,10 +56,6 @@ export async function toggleProductFeatured(
     return { error: `Failed to toggle featured state: ${error.message}` }
   }
 
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+  revalidateProductCatalog({ productId })
   return { error: null }
 }

@@ -77,16 +77,49 @@ export default async function WishlistPage() {
       .select('*')
       .in('product_id', productIds)
 
-    // 5. Fetch all categories to map category names
-    const { data: categories } = await supabase
-      .from('categories')
-      .select('*')
+    // 5. Fetch categories & product_categories join rows
+    const [{ data: categories }, { data: categoryLinks }] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true }),
+      supabase
+        .from('product_categories')
+        .select('product_id, category_id')
+        .in('product_id', productIds),
+    ])
+
+    const categoryById = new Map((categories || []).map((cat) => [cat.id, cat]))
+    const linksByProductId = new Map<string, string[]>()
+    for (const link of categoryLinks || []) {
+      const list = linksByProductId.get(link.product_id) ?? []
+      list.push(link.category_id)
+      linksByProductId.set(link.product_id, list)
+    }
 
     // Map database structures in memory
     wishlistProducts = (products || []).map((prod) => {
       const prodImages = (images || []).filter((img) => img.product_id === prod.id)
       const primaryImage = prodImages.sort((a, b) => a.sort_order - b.sort_order)[0]
-      const category = (categories || []).find((cat) => cat.id === prod.category_id)
+      const linkedIds = linksByProductId.get(prod.id) ?? []
+      const effectiveIds =
+        linkedIds.length > 0
+          ? linkedIds
+          : prod.category_id
+            ? [prod.category_id]
+            : []
+      const assignedCategories = Array.from(new Set(effectiveIds))
+        .map((id) => categoryById.get(id))
+        .filter((cat): cat is NonNullable<typeof cat> => Boolean(cat))
+        .sort((a, b) => {
+          const sortDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0)
+          return sortDiff !== 0 ? sortDiff : a.name.localeCompare(b.name)
+        })
+      const categoryName =
+        assignedCategories.length > 0
+          ? assignedCategories.map((cat) => cat.name).join(' · ')
+          : null
 
       const prodVariants = (variants || []).filter((v) => v.product_id === prod.id && v.active)
       const inStockVariant = prodVariants.find((v) => v.stock_qty > 0)
@@ -118,7 +151,7 @@ export default async function WishlistPage() {
         slug: prod.slug,
         base_price: Number(prod.base_price),
         imageUrl: primaryImage?.url || null,
-        categoryName: category?.name || null,
+        categoryName: categoryName,
         defaultVariant,
         isSoldOut,
         stockQty: totalStock,

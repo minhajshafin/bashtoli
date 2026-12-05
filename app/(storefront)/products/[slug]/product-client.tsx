@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ImageGallery } from '@/components/storefront/image-gallery'
 import { VariantSelector } from '@/components/storefront/variant-selector'
@@ -130,12 +131,25 @@ export function ProductDetailClient({
         {/* Right - Product details & purchasing options */}
         <div className="flex flex-col max-w-xl">
           {/* Category & Featured tag */}
-          <div className="flex items-center gap-2 mb-1.5 mt-2 sm:mt-0">
-            {product.categories && (
-              <span className="text-[10px] sm:text-[11px] uppercase tracking-[0.2em] font-sans font-medium text-forest-600/90">
-                {product.categories.name}
-              </span>
-            )}
+          <div className="flex flex-wrap items-center gap-2 mb-1.5 mt-2 sm:mt-0">
+            {(() => {
+              const assignedCategories =
+                product.productCategories?.length
+                  ? product.productCategories
+                  : product.categories
+                    ? [product.categories]
+                    : []
+
+              return assignedCategories.map((cat) => (
+                <Link
+                  key={cat.id}
+                  href={`/products?category=${encodeURIComponent(cat.slug)}`}
+                  className="inline-flex items-center min-h-[28px] px-2.5 py-0.5 rounded-full border border-forest-200/80 bg-forest-50/70 text-[10px] sm:text-[11px] uppercase tracking-[0.16em] font-sans font-medium text-forest-700 hover:bg-forest-100 hover:text-forest-900 transition-colors"
+                >
+                  {cat.name}
+                </Link>
+              ))
+            })()}
             {product.featured && (
               <Badge variant="accent" size="sm">
                 Featured

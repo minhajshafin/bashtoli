@@ -16,9 +16,9 @@ auth.users
             └── orders (1:N)
                     └── order_items (1:N) → products, product_variants
 
-categories (1:N) → products (1:N) → product_images
-                              (1:N) → product_options (1:N) → product_option_values
-                              (1:N) → product_variants
+categories (M:N) ◄──► product_categories ◄──► products (1:N) → product_images
+                                                         (1:N) → product_options (1:N) → product_option_values
+                                                         (1:N) → product_variants
 ```
 
 ## 2. Tables
@@ -57,12 +57,22 @@ Extends Supabase Auth users with application-specific data.
 | `name` | text | |
 | `slug` | text | Unique |
 | `description` | text | |
-| `category_id` | uuid (FK) | → categories.id |
+| `category_id` | uuid (FK, nullable) | Legacy/primary category sync (`categories.id`); paired with `product_categories` |
 | `base_price` | numeric | Reference price; variants may override |
 | `active` | boolean | Draft vs active toggle |
 | `featured` | boolean | Show in home page featured section; default false |
 | `created_at` | timestamptz | |
 | `updated_at` | timestamptz | |
+
+### product_categories
+
+Many-to-many join table assigning products to zero, one, or multiple categories. Backfilled automatically from `products.category_id` in migration `008`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `product_id` | uuid (PK, FK) | → `products.id` (`ON DELETE CASCADE`) |
+| `category_id` | uuid (PK, FK) | → `categories.id` (`ON DELETE CASCADE`) |
+| `created_at` | timestamptz | Assignment timestamp |
 
 ### product_images
 
@@ -243,7 +253,8 @@ Create upfront:
 | `order_items` | `order_id` | Order items lookup by order |
 | `order_status_history` | `order_id` | Order status transition history lookups |
 | `addresses` | `user_id` | Customer saved address lookups |
-| `products` | `category_id` | Category filtering |
+| `products` | `category_id` | Legacy primary category filtering |
+| `product_categories` | `category_id` | Storefront & admin multi-category filtering (`idx_product_categories_category_id`) |
 | `products` | `active` | Storefront queries |
 | `product_variants` | `product_id` | Variant lookups |
 | `product_options` | `product_id` | Product options lookup by parent product |
@@ -251,11 +262,11 @@ Create upfront:
 
 ## 4. Row-Level Security (RLS) Policies
 
-### products / categories
+### products / categories / product_categories
 
 | Operation | Rule |
 |---|---|
-| SELECT | Public (active products only for storefront) |
+| SELECT | Public (`active = true` products only for storefront `products` and `product_categories`) |
 | INSERT/UPDATE/DELETE | `staff` or `admin` role |
 
 ### orders
@@ -299,9 +310,9 @@ No reservation holds for v1 — transactional stock decrement at order creation 
 
 | Parent deleted | Child behavior |
 |---|---|
-| `products` | Block if referenced in `order_items`; otherwise CASCADE to `product_images`, `product_options`, `product_option_values`, `product_variants` |
+| `products` | Keep as Draft if referenced in `order_items` (block active delete); otherwise CASCADE to `product_categories`, `product_images`, `product_options`, `product_option_values`, `product_variants` |
 | `product_options` | CASCADE to `product_option_values` |
-| `categories` | SET NULL on `products.category_id` (products remain, just uncategorized) |
+| `categories` | Blocked by application if `product_categories` rows exist; at DB level `ON DELETE CASCADE` on `product_categories` and `SET NULL` on `products.category_id` |
 | `orders` | CASCADE to `order_items`, `order_status_history` |
 | `carts` | CASCADE to `cart_items` |
 | `profiles` | CASCADE to `addresses`, `carts`, `wishlist`; SET NULL on `orders.user_id` |
@@ -341,6 +352,7 @@ The database schema consists of **6 immutable baseline migrations** (`001`–`00
 | `005_row_level_security.sql` | Enables RLS on all 16 tables with non-recursive, hardened security policies. Restricts customer access to owned data, protects draft catalog items, isolates admin role updates, and prevents public listing of sensitive records. |
 | `006_storage.sql` | Provisions the `product-images` storage bucket (5 MB limit; JPEG, PNG, WebP), sets staff/admin storage RLS policies, and establishes initial table-level privilege hardening (restricts authenticated `orders` UPDATE to `(status)`, revokes direct table access from `anon`, and revokes `TRUNCATE`/`TRIGGER`/`REFERENCES`). |
 | `007_table_grants.sql` | Ensures explicit `GRANT`/`REVOKE` permissions and sequence grants across all 16 public tables (catalog public read + staff/admin write; customer CRUD on `profiles`, `addresses`, `carts`, `cart_items`, `wishlist`; `orders` restricted to `SELECT` + `UPDATE (status)` + `cancel_order` RPC) and reloads the PostgREST schema cache (`NOTIFY pgrst, 'reload schema'`). |
+| `008_product_categories.sql` | Creates the `public.product_categories` many-to-many join table with `idx_product_categories_category_id`, backfills existing `products.category_id` links, configures RLS policies (active products readable publicly; all reads and writes allowed for `staff`/`admin`), applies least-privilege `GRANT`/`REVOKE`, and reloads PostgREST schema cache. |
 
 > **Tip (One-Click Dashboard Provisioning)**: For manual setup in the Supabase Web Dashboard SQL Editor, a concatenated master script is provided at [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql). Copy and paste this single file to provision the entire schema in one step. Future schema changes must be added as new numbered migrations (`008_*.sql` onward) and concatenated into `master-schema.sql` via `node scripts/build-master-schema.mjs`.
 

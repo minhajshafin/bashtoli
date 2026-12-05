@@ -1,6 +1,5 @@
 'use server'
 
-import { revalidatePath, revalidateTag } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -9,6 +8,7 @@ import {
 } from '@/lib/validations/product'
 import { slugify } from '@/lib/validations/category'
 import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
+import { revalidateProductCatalog } from '@/lib/actions/product-helpers'
 
 export type ProductActionState = {
   error: string | null
@@ -18,6 +18,7 @@ export type ProductActionState = {
       | 'slug'
       | 'description'
       | 'category_id'
+      | 'category_ids'
       | 'base_price'
       | 'active'
       | 'featured'
@@ -29,6 +30,33 @@ export type ProductActionState = {
 
 const PRODUCTS_PATH = '/admin/products'
 
+function parseCategoryFields(formData: FormData): {
+  hasCategoryInput: boolean
+  categoryIds: string[]
+  rawCategoryId: FormDataEntryValue | null
+} {
+  const hasPresentFlag = formData.has('category_ids_present')
+  const hasCategoryIds = formData.has('category_ids')
+  const hasCategoryId = formData.has('category_id')
+  const rawCategoryIds = formData
+    .getAll('category_ids')
+    .filter((val): val is string => typeof val === 'string' && val.trim() !== '')
+  const rawCategoryId = formData.get('category_id')
+  const fallbackId =
+    typeof rawCategoryId === 'string' && rawCategoryId.trim() !== ''
+      ? rawCategoryId.trim()
+      : null
+
+  const categoryIds =
+    rawCategoryIds.length > 0 ? rawCategoryIds : fallbackId ? [fallbackId] : []
+
+  return {
+    hasCategoryInput: hasPresentFlag || hasCategoryIds || hasCategoryId,
+    categoryIds,
+    rawCategoryId,
+  }
+}
+
 /**
  * Server Action: Create a new product.
  */
@@ -38,12 +66,14 @@ export async function createProduct(
 ): Promise<ProductActionState> {
   const rawName = (formData.get('name') as string) ?? ''
   const rawSlug = (formData.get('slug') as string) ?? ''
+  const { categoryIds, rawCategoryId } = parseCategoryFields(formData)
 
   const parsed = createProductSchema.safeParse({
     name: rawName,
     slug: rawSlug.trim() || slugify(rawName),
     description: formData.get('description'),
-    category_id: formData.get('category_id'),
+    category_id: rawCategoryId,
+    category_ids: categoryIds,
     base_price: formData.get('base_price'),
     active: formData.get('active'),
     featured: formData.get('featured'),
@@ -57,6 +87,13 @@ export async function createProduct(
         .fieldErrors as ProductActionState['fieldErrors'],
     }
   }
+
+  const resolvedCategoryIds =
+    parsed.data.category_ids.length > 0
+      ? parsed.data.category_ids
+      : parsed.data.category_id
+      ? [parsed.data.category_id]
+      : []
 
   const supabase = await createClient()
 
@@ -72,7 +109,7 @@ export async function createProduct(
       name: parsed.data.name,
       slug: parsed.data.slug,
       description: parsed.data.description,
-      category_id: parsed.data.category_id,
+      category_id: resolvedCategoryIds[0] ?? null,
       base_price: parsed.data.base_price,
       active: parsed.data.active,
       featured: parsed.data.featured,
@@ -92,6 +129,19 @@ export async function createProduct(
     return { error: `Failed to create product: ${error.message}` }
   }
 
+  if (newProduct && resolvedCategoryIds.length > 0) {
+    const { error: catLinkErr } = await supabase.from('product_categories').insert(
+      resolvedCategoryIds.map((categoryId) => ({
+        product_id: newProduct.id,
+        category_id: categoryId,
+      }))
+    )
+    if (catLinkErr) {
+      await supabase.from('products').delete().eq('id', newProduct.id)
+      return { error: `Failed to assign product categories: ${catLinkErr.message}` }
+    }
+  }
+
   // Create default variant so product can appear and be purchased on the storefront
   if (newProduct) {
     await supabase.from('product_variants').insert({
@@ -104,17 +154,11 @@ export async function createProduct(
     })
   }
 
-  revalidatePath(PRODUCTS_PATH)
-  if (newProduct?.id) {
-    revalidatePath(`${PRODUCTS_PATH}/${newProduct.id}`)
-  }
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
-  if (newProduct?.slug) {
-    revalidatePath(`/products/${newProduct.slug}`)
-  }
+  revalidateProductCatalog({
+    productId: newProduct?.id,
+    slugs: newProduct?.slug ? [newProduct.slug] : [],
+    includeCategories: true,
+  })
   redirect(`${PRODUCTS_PATH}/${newProduct.id}`)
 }
 
@@ -127,13 +171,15 @@ export async function updateProduct(
 ): Promise<ProductActionState> {
   const rawName = (formData.get('name') as string) ?? ''
   const rawSlug = (formData.get('slug') as string) ?? ''
+  const { hasCategoryInput, categoryIds, rawCategoryId } = parseCategoryFields(formData)
 
   const parsed = updateProductSchema.safeParse({
     id: formData.get('id'),
     name: rawName,
     slug: rawSlug.trim() || slugify(rawName),
     description: formData.get('description'),
-    category_id: formData.get('category_id'),
+    category_id: rawCategoryId,
+    category_ids: categoryIds,
     base_price: formData.get('base_price'),
     active: formData.get('active'),
     featured: formData.get('featured'),
@@ -146,6 +192,13 @@ export async function updateProduct(
         .fieldErrors as ProductActionState['fieldErrors'],
     }
   }
+
+  const resolvedCategoryIds =
+    parsed.data.category_ids.length > 0
+      ? parsed.data.category_ids
+      : parsed.data.category_id
+      ? [parsed.data.category_id]
+      : []
 
   const supabase = await createClient()
 
@@ -163,18 +216,32 @@ export async function updateProduct(
     .maybeSingle()
 
   // 2. Update the product
+  const updatePayload: {
+    name: string
+    slug: string
+    description: string | null | undefined
+    category_id?: string | null
+    base_price: number
+    active: boolean
+    featured: boolean
+    updated_at: string
+  } = {
+    name: parsed.data.name,
+    slug: parsed.data.slug,
+    description: parsed.data.description,
+    base_price: parsed.data.base_price,
+    active: parsed.data.active,
+    featured: parsed.data.featured,
+    updated_at: new Date().toISOString(),
+  }
+
+  if (hasCategoryInput) {
+    updatePayload.category_id = resolvedCategoryIds[0] ?? null
+  }
+
   const { error } = await supabase
     .from('products')
-    .update({
-      name: parsed.data.name,
-      slug: parsed.data.slug,
-      description: parsed.data.description,
-      category_id: parsed.data.category_id,
-      base_price: parsed.data.base_price,
-      active: parsed.data.active,
-      featured: parsed.data.featured,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq('id', parsed.data.id)
 
   if (error) {
@@ -187,6 +254,30 @@ export async function updateProduct(
       }
     }
     return { error: `Failed to update product: ${error.message}` }
+  }
+
+  if (hasCategoryInput) {
+    const { error: deleteLinksErr } = await supabase
+      .from('product_categories')
+      .delete()
+      .eq('product_id', parsed.data.id)
+
+    if (deleteLinksErr) {
+      return { error: `Failed to update product categories: ${deleteLinksErr.message}` }
+    }
+
+    if (resolvedCategoryIds.length > 0) {
+      const { error: insertLinksErr } = await supabase.from('product_categories').insert(
+        resolvedCategoryIds.map((categoryId) => ({
+          product_id: parsed.data.id,
+          category_id: categoryId,
+        }))
+      )
+
+      if (insertLinksErr) {
+        return { error: `Failed to save product categories: ${insertLinksErr.message}` }
+      }
+    }
   }
 
   // 3. Synchronize product variants with new base price
@@ -249,16 +340,15 @@ export async function updateProduct(
     }
   }
 
-  revalidatePath(PRODUCTS_PATH)
-  revalidatePath(`/admin/products/${parsed.data.id}`)
-  revalidatePath('/')
-  revalidatePath('/products')
-  revalidatePath(`/products/${parsed.data.slug}`)
+  const slugs = [parsed.data.slug]
   if (currentProduct?.slug && currentProduct.slug !== parsed.data.slug) {
-    revalidatePath(`/products/${currentProduct.slug}`)
+    slugs.push(currentProduct.slug)
   }
-  revalidateTag('products', 'max')
-  revalidateTag('featured-products', 'max')
+
+  revalidateProductCatalog({
+    productId: parsed.data.id,
+    slugs,
+    includeCategories: hasCategoryInput,
+  })
   return { error: null }
 }
-

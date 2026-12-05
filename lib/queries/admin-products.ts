@@ -2,6 +2,13 @@ import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
 
+import {
+  getPrimaryCategory,
+  isMissingProductCategoriesError,
+  normalizeProductCategories,
+  type JoinedProductCategoryRow,
+} from '@/lib/utils/product-categories'
+
 export const ADMIN_PRODUCTS_PAGE_SIZE = 25
 
 type ProductRow = Database['public']['Tables']['products']['Row']
@@ -11,12 +18,14 @@ type OptionValueRow = Database['public']['Tables']['product_option_values']['Row
 /** Shape returned by fetchAdminProducts — a product row with its joined category. */
 export type AdminProductListItem = ProductRow & {
   categories: CategoryRow | null
+  productCategories: CategoryRow[]
 }
 
 /** Full product detail shape used by the edit product page. */
 export type AdminProductDetail = {
   product: ProductRow
   categories: CategoryRow[]
+  selectedCategoryIds: string[]
   options: Array<{ name: string; values: string[] }>
   variants: Database['public']['Tables']['product_variants']['Row'][]
   images: Database['public']['Tables']['product_images']['Row'][]
@@ -38,32 +47,69 @@ export async function fetchAdminProducts(filters: {
   const safePage = Math.max(1, page)
   const offset = (safePage - 1) * pageSize
 
-  let query = supabase
-    .from('products')
-    .select('*, categories(*)', { count: 'exact' })
-    .order('created_at', { ascending: false })
-    .range(offset, offset + pageSize - 1)
-
-  if (filters.status === 'active') {
-    query = query.eq('active', true)
-  } else if (filters.status === 'draft' || filters.status === 'inactive') {
-    query = query.eq('active', false)
+  type RawAdminProductRow = ProductRow & {
+    categories: CategoryRow | CategoryRow[] | null
+    product_categories?: JoinedProductCategoryRow[] | null
   }
 
-  if (filters.search?.trim()) {
-    query = query.ilike('name', `%${filters.search.trim()}%`)
+  const applyCommonFilters = <T extends {
+    order: (col: string, opts: { ascending: boolean }) => T
+    range: (from: number, to: number) => T
+    eq: (col: string, val: boolean) => T
+    ilike: (col: string, pat: string) => T
+  }>(q: T): T => {
+    let filtered = q
+      .order('created_at', { ascending: false })
+      .range(offset, offset + pageSize - 1)
+
+    if (filters.status === 'active') {
+      filtered = filtered.eq('active', true)
+    } else if (filters.status === 'draft' || filters.status === 'inactive') {
+      filtered = filtered.eq('active', false)
+    }
+
+    if (filters.search?.trim()) {
+      filtered = filtered.ilike('name', `%${filters.search.trim()}%`)
+    }
+
+    return filtered
   }
 
-  const { data, count, error } = await query
+  const initialRes = await applyCommonFilters(
+    supabase
+      .from('products')
+      .select('*, categories:category_id(*), product_categories(categories(*))', {
+        count: 'exact',
+      })
+  )
+
+  let data = initialRes.data as unknown as RawAdminProductRow[] | null
+  let count = initialRes.count
+  let error = initialRes.error
+
+  if (isMissingProductCategoriesError(error)) {
+    const fallbackRes = await applyCommonFilters(
+      supabase.from('products').select('*, categories:category_id(*)', { count: 'exact' })
+    )
+    data = fallbackRes.data as unknown as RawAdminProductRow[] | null
+    count = fallbackRes.count
+    error = fallbackRes.error
+  }
+
   if (error) throw error
 
   // Normalise the Supabase join — categories can be an object or a 1-element array
-  const products = (data ?? []).map((p) => ({
-    ...p,
-    categories: Array.isArray(p.categories)
-      ? ((p.categories[0] ?? null) as unknown as CategoryRow | null)
-      : ((p.categories ?? null) as unknown as CategoryRow | null),
-  })) as AdminProductListItem[]
+  const products = (data ?? []).map((p) => {
+    const productCategories = normalizeProductCategories({
+      categories: p.categories,
+      product_categories: p.product_categories,
+    })
+    return {
+      ...p,
+      categories: getPrimaryCategory(p.categories, productCategories),
+      productCategories,
+    }
+  }) as AdminProductListItem[]
 
   return { products, totalCount: count ?? 0 }
 }
@@ -96,30 +142,37 @@ export const fetchAdminProductDetail = cache(
   async (id: string): Promise<AdminProductDetail | null> => {
     const supabase = await createClient()
 
-    const [productRes, categoriesRes, optionsRes, variantsRes, imagesRes] =
-      await Promise.all([
-        supabase.from('products').select('*').eq('id', id).single(),
-        supabase
-          .from('categories')
-          .select('*')
-          .order('sort_order', { ascending: true })
-          .order('name', { ascending: true }),
-        supabase
-          .from('product_options')
-          .select('*')
-          .eq('product_id', id)
-          .order('sort_order', { ascending: true }),
-        supabase
-          .from('product_variants')
-          .select('*')
-          .eq('product_id', id)
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('product_images')
-          .select('*')
-          .eq('product_id', id)
-          .order('sort_order', { ascending: true }),
-      ])
+    const [
+      productRes,
+      categoriesRes,
+      optionsRes,
+      variantsRes,
+      imagesRes,
+      productCategoryLinksRes,
+    ] = await Promise.all([
+      supabase.from('products').select('*').eq('id', id).single(),
+      supabase
+        .from('categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true }),
+      supabase
+        .from('product_options')
+        .select('*')
+        .eq('product_id', id)
+        .order('sort_order', { ascending: true }),
+      supabase
+        .from('product_variants')
+        .select('*')
+        .eq('product_id', id)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('product_images')
+        .select('*')
+        .eq('product_id', id)
+        .order('sort_order', { ascending: true }),
+      supabase.from('product_categories').select('category_id').eq('product_id', id),
+    ])
 
     // Product not found — caller should call notFound()
     if (productRes.error || !productRes.data) return null
@@ -157,9 +210,20 @@ export const fetchAdminProductDetail = cache(
         .map((v) => v.value),
     }))
 
+    const linkedCategoryIds = Array.from(
+      new Set((productCategoryLinksRes.data ?? []).map((row) => row.category_id))
+    )
+    const selectedCategoryIds =
+      linkedCategoryIds.length > 0
+        ? linkedCategoryIds
+        : productRes.data.category_id
+          ? [productRes.data.category_id]
+          : []
+
     return {
       product: productRes.data,
       categories: categoriesRes.data ?? [],
+      selectedCategoryIds,
       options: formattedOptions,
       variants: variantsRes.data ?? [],
       images: imagesRes.data ?? [],

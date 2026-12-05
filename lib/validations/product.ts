@@ -27,6 +27,11 @@ export const createProductSchema = z.object({
     .nullable()
     .optional()
     .or(z.literal('').transform(() => null)),
+  category_ids: z
+    .array(z.string().uuid('Invalid category selected'))
+    .optional()
+    .default([])
+    .transform((ids) => Array.from(new Set(ids))),
   base_price: z.coerce
     .number('Base price must be a number')
     .min(0, 'Base price must be 0 or greater')
@@ -52,5 +57,37 @@ export const updateProductSchema = createProductSchema.extend({
   id: z.string().uuid('Invalid product ID'),
 })
 
+export const bulkProductSelectionSchema = z.discriminatedUnion('scope', [
+  z.object({
+    scope: z.literal('ids'),
+    productIds: z
+      .array(z.string().uuid('Invalid product ID'))
+      .min(1, 'Select at least one product.')
+      .max(500, 'Cannot process more than 500 products at once.'),
+  }),
+  z.object({
+    scope: z.literal('filter'),
+    status: z.enum(['all', 'active', 'draft']).default('all'),
+    search: z.string().max(150).optional().default(''),
+    excludedIds: z
+      .array(z.string().uuid('Invalid product ID'))
+      .max(500)
+      .optional()
+      .default([]),
+  }),
+])
+
+export const bulkProductStatusSchema = z.object({
+  selection: bulkProductSelectionSchema,
+  active: z.boolean(),
+})
+
+export const bulkProductDeleteSchema = z.object({
+  selection: bulkProductSelectionSchema,
+})
+
 export type CreateProductInput = z.infer<typeof createProductSchema>
 export type UpdateProductInput = z.infer<typeof updateProductSchema>
+export type BulkProductSelection = z.infer<typeof bulkProductSelectionSchema>
+export type BulkProductStatusInput = z.infer<typeof bulkProductStatusSchema>
+export type BulkProductDeleteInput = z.infer<typeof bulkProductDeleteSchema>
