@@ -59,46 +59,47 @@ function StatCard({ label, value, icon, linkHref, tone }: StatCardProps) {
 }
 
 export function DashboardStats({ metrics }: DashboardStatsProps) {
-  const hasLowStock = metrics.lowStockCount > 0
+  const hasError = Boolean(metrics.error)
+  const hasLowStock = !hasError && metrics.lowStockCount > 0
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
         label="Today's Revenue"
-        value={`Tk ${metrics.todayRevenue.toLocaleString()}`}
+        value={hasError ? '—' : `Tk ${metrics.todayRevenue.toLocaleString()}`}
         icon={<TrendingUp className="h-4 w-4" aria-hidden="true" />}
         linkHref="/admin/orders"
-        tone="emerald"
+        tone={hasError ? 'warning' : 'emerald'}
       />
 
       <StatCard
         label="Today's Orders"
-        value={metrics.todayOrderCount}
+        value={hasError ? '—' : metrics.todayOrderCount}
         icon={<ShoppingBag className="h-4 w-4" aria-hidden="true" />}
         linkHref="/admin/orders"
-        tone="info"
+        tone={hasError ? 'warning' : 'info'}
       />
 
       <StatCard
         label="Pending Orders"
-        value={metrics.pendingOrderCount}
+        value={hasError ? '—' : metrics.pendingOrderCount}
         icon={<Clock className="h-4 w-4" aria-hidden="true" />}
         linkHref="/admin/orders?status=pending"
-        tone={metrics.pendingOrderCount > 0 ? 'warning' : 'emerald'}
+        tone={hasError || metrics.pendingOrderCount > 0 ? 'warning' : 'emerald'}
       />
 
       <StatCard
         label="Low Stock Items"
-        value={metrics.lowStockCount}
+        value={hasError ? '—' : metrics.lowStockCount}
         icon={
-          hasLowStock ? (
+          hasError || hasLowStock ? (
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />
           ) : (
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           )
         }
         linkHref="#low-stock-panel"
-        tone={hasLowStock ? 'danger' : 'emerald'}
+        tone={hasError ? 'warning' : hasLowStock ? 'danger' : 'emerald'}
       />
     </div>
   )

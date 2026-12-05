@@ -3,7 +3,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { connection } from 'next/server'
 import { Plus, ShoppingBag } from 'lucide-react'
-import { fetchDashboardMetrics, fetchLowStockList } from '@/lib/queries/dashboard'
+import { fetchDashboardMetrics, fetchLowStockAlerts } from '@/lib/queries/dashboard'
+import { parseLowStockThreshold } from '@/lib/constants/low-stock'
 import { DashboardStats } from '@/components/admin/dashboard-stats'
 import { LowStockList } from '@/components/admin/low-stock-list'
 
@@ -26,13 +27,11 @@ interface PageProps {
 export default async function AdminPage({ searchParams }: PageProps) {
   await connection()
   const resolvedSearchParams = await searchParams
-  const thresholdParam = resolvedSearchParams?.threshold
-  const parsedThreshold = parseInt(thresholdParam ?? '', 10)
-  const threshold = !isNaN(parsedThreshold) && parsedThreshold >= 0 ? parsedThreshold : 5
+  const threshold = parseLowStockThreshold(resolvedSearchParams?.threshold)
 
-  const [metrics, lowStockItems] = await Promise.all([
+  const [metrics, lowStockAlerts] = await Promise.all([
     fetchDashboardMetrics(threshold),
-    fetchLowStockList(threshold),
+    fetchLowStockAlerts(threshold),
   ])
 
   return (
@@ -58,9 +57,22 @@ export default async function AdminPage({ searchParams }: PageProps) {
         </div>
       </div>
 
+      {metrics.error && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-adm-danger-border bg-adm-danger-bg px-5 py-4 text-sm font-medium text-adm-danger"
+        >
+          Failed to load dashboard metrics: {metrics.error}
+        </div>
+      )}
+
       <DashboardStats metrics={metrics} />
 
-      <LowStockList items={lowStockItems} threshold={threshold} />
+      <LowStockList
+        items={lowStockAlerts.items}
+        threshold={threshold}
+        error={lowStockAlerts.error}
+      />
     </div>
   )
 }

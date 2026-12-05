@@ -1,12 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  parseLowStockThreshold,
+} from '@/lib/constants/low-stock'
 
 export type DashboardMetrics = {
   todayOrderCount: number
   todayRevenue: number
   pendingOrderCount: number
   lowStockCount: number
+  error?: string | null
 }
 
 export type LowStockItem = {
@@ -16,6 +21,26 @@ export type LowStockItem = {
   sku: string | null
   stock_qty: number
   option_values: Record<string, unknown> | null
+}
+
+export type LowStockAlertsResult = {
+  items: LowStockItem[]
+  error: string | null
+}
+
+function getQueryErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'message' in err &&
+    typeof (err as { message: unknown }).message === 'string'
+  ) {
+    return (err as { message: string }).message || fallback
+  }
+  return fallback
 }
 
 /**
@@ -40,13 +65,17 @@ async function verifyAdminAccess(supabase: SupabaseClient<Database>): Promise<bo
 /**
  * Fetches dashboard counts metrics for order totals and low stock items.
  */
-export async function fetchDashboardMetrics(threshold = 5): Promise<DashboardMetrics> {
+export async function fetchDashboardMetrics(
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+): Promise<DashboardMetrics> {
   const supabase = await createClient()
   const isAdmin = await verifyAdminAccess(supabase)
 
   if (!isAdmin) {
     throw new Error('Unauthorized: Admin access required.')
   }
+
+  const safeThreshold = parseLowStockThreshold(threshold)
 
   try {
     // 1. Fetch Today's Order Count (created on or after 00:00 today in local/server time)
@@ -82,11 +111,13 @@ export async function fetchDashboardMetrics(threshold = 5): Promise<DashboardMet
 
     if (pendingError) throw pendingError
 
-    // 3. Fetch Low-Stock Count (based on customizable threshold)
+    // 3. Fetch Low-Stock Count (active variants of active products at or below threshold)
     const { count: lowStockCount, error: lowStockError } = await supabase
       .from('product_variants')
-      .select('*', { count: 'exact', head: true })
-      .lte('stock_qty', threshold)
+      .select('id, products!inner(id)', { count: 'exact', head: true })
+      .eq('active', true)
+      .eq('products.active', true)
+      .lte('stock_qty', safeThreshold)
 
     if (lowStockError) throw lowStockError
 
@@ -103,20 +134,26 @@ export async function fetchDashboardMetrics(threshold = 5): Promise<DashboardMet
       todayRevenue: 0,
       pendingOrderCount: 0,
       lowStockCount: 0,
+      error: getQueryErrorMessage(err, 'Failed to load dashboard metrics.'),
     }
   }
 }
 
 /**
- * Fetches a list of all active or low-stock variants, sorted by lowest stock first.
+ * Fetches active low-stock variants belonging to published products, sorted lowest stock first,
+ * along with any query error so the dashboard never masks failures as healthy stock.
  */
-export async function fetchLowStockList(threshold = 5): Promise<LowStockItem[]> {
+export async function fetchLowStockAlerts(
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+): Promise<LowStockAlertsResult> {
   const supabase = await createClient()
   const isAdmin = await verifyAdminAccess(supabase)
 
   if (!isAdmin) {
     throw new Error('Unauthorized: Admin access required.')
   }
+
+  const safeThreshold = parseLowStockThreshold(threshold)
 
   try {
     const { data: variants, error } = await supabase
@@ -127,12 +164,15 @@ export async function fetchLowStockList(threshold = 5): Promise<LowStockItem[]> 
         sku,
         stock_qty,
         option_values,
-        products (
+        products!inner (
           name
         )
       `)
-      .lte('stock_qty', threshold)
+      .eq('active', true)
+      .eq('products.active', true)
+      .lte('stock_qty', safeThreshold)
       .order('stock_qty', { ascending: true })
+      .order('id', { ascending: true })
 
     if (error) throw error
 
@@ -147,7 +187,7 @@ export async function fetchLowStockList(threshold = 5): Promise<LowStockItem[]> 
       } | null
     }
 
-    return (variants as unknown as VariantQueryRow[] || []).map((v) => ({
+    const items = ((variants as unknown as VariantQueryRow[]) || []).map((v) => ({
       id: v.id,
       product_id: v.product_id,
       product_name: v.products?.name || 'Unknown Product',
@@ -155,8 +195,23 @@ export async function fetchLowStockList(threshold = 5): Promise<LowStockItem[]> 
       stock_qty: v.stock_qty,
       option_values: v.option_values,
     }))
+
+    return { items, error: null }
   } catch (err) {
     console.error('Error fetching low stock list query:', err)
-    return []
+    return {
+      items: [],
+      error: getQueryErrorMessage(err, 'Failed to load low stock alerts.'),
+    }
   }
+}
+
+/**
+ * Fetches a list of active low-stock variants, sorted by lowest stock first.
+ */
+export async function fetchLowStockList(
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+): Promise<LowStockItem[]> {
+  const { items } = await fetchLowStockAlerts(threshold)
+  return items
 }

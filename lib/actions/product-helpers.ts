@@ -33,6 +33,7 @@ export function revalidateProductCatalog(options?: {
   slugs?: string[]
   includeCategories?: boolean
 }): void {
+  revalidatePath('/admin')
   revalidatePath(ADMIN_PRODUCTS_PATH)
   if (options?.productId) {
     revalidatePath(`${ADMIN_PRODUCTS_PATH}/${options.productId}`)

@@ -10,7 +10,7 @@
 
 ## Unit Testing (Vitest)
 
-Unit tests live under `tests/unit/` (64 test suites, 532 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
+Unit tests live under `tests/unit/` (64 test suites, 535 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
 
 Coverage is powered by `@vitest/coverage-v8` (`vitest.config.ts`) across `lib/`, `components/`, and `app/` (excluding `lib/supabase/database.types.ts` and test files).
 
@@ -27,7 +27,7 @@ npm run test:coverage
 
 ## E2E Testing (Playwright)
 
-Bashtoli features a 25-test Playwright regression suite across 12 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
+Bashtoli features a 26-test Playwright regression suite across 13 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
@@ -47,6 +47,7 @@ Bashtoli features a 25-test Playwright regression suite across 12 spec files val
 | `tests/e2e/order-token-caching.spec.ts` | **Order Token & Cache Isolation** | Ensures HTML responses without valid tokens never contain customer PII and consecutive requests with different tokens are never cached. |
 | `tests/e2e/auth-otp.spec.ts` | **Email OTP Auth & Recovery** | 360px mobile viewport layout check, unconfirmed signup verification via OTP code, and 3-step forgot-password recovery flow. |
 | `tests/e2e/admin-orders.spec.ts` | **Admin Order Fulfillment** | Admin authentication, `/admin/orders` table lookup, order status transitions (`pending` → `confirmed`), and order history tracking. |
+| `tests/e2e/admin-low-stock.spec.ts` | **Admin Low Stock Alert System** | Excludes inactive variants and draft products from alerts, verifies threshold update/reset sync, validates 360px viewport layout, and confirms alerts clear immediately after restocking. |
 | `tests/e2e/admin-rbac-categories.spec.ts` | **Admin RBAC & Category Management** | Customer redirect off `/admin`, `staff` access to `/admin` + redirect off `/admin/staff`, `admin` access to `/admin/staff`, and category create → edit → delete CRUD lifecycle. |
 | `tests/e2e/admin-products-bulk-categories.spec.ts` | **Admin Multi-Category & Bulk Actions** | Assigns a product to multiple categories, verifies storefront multi-category filtering and PDP badges, checks 360px responsive toolbar layout, and validates Select All + Draft-first bulk delete protection. |
 | `tests/e2e/guest-order-claim.spec.ts` | **Guest Order Claiming & Account Sync** | Places a guest order with matching phone/email, logs into customer account, detects `ClaimOrdersPrompt` banner, and atomically claims orders via `claim_guest_orders` RPC. |
@@ -73,6 +74,7 @@ npx playwright test tests/e2e/checkout.spec.ts
 npx playwright test tests/e2e/auth-otp.spec.ts
 npx playwright test tests/e2e/order-token-caching.spec.ts
 npx playwright test tests/e2e/admin-orders.spec.ts
+npx playwright test tests/e2e/admin-low-stock.spec.ts
 npx playwright test tests/e2e/admin-rbac-categories.spec.ts
 npx playwright test tests/e2e/admin-products-bulk-categories.spec.ts
 npx playwright test tests/e2e/guest-order-claim.spec.ts

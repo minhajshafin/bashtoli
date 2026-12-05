@@ -1281,7 +1281,8 @@ dialog.admin-drawer-dialog[open]:where(:not([data-closing])) {
 @container admin-table (width < 640px) {
   .admin-responsive-table,
   .admin-responsive-table tbody,
-  .admin-responsive-table tr {
+  .admin-responsive-table tr,
+  .admin-responsive-table tbody td[colspan] {
     display: block;
     width: 100%;
   }

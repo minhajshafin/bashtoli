@@ -1,7 +1,8 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
   SlidersHorizontal,
@@ -12,14 +13,38 @@ import {
   CircleAlert,
 } from 'lucide-react'
 import type { LowStockItem } from '@/lib/queries/dashboard'
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MIN_LOW_STOCK_THRESHOLD,
+  MAX_LOW_STOCK_THRESHOLD,
+  parseLowStockThreshold,
+} from '@/lib/constants/low-stock'
 
 interface LowStockListProps {
   items: LowStockItem[]
   threshold: number
+  error?: string | null
 }
 
-export function LowStockList({ items, threshold }: LowStockListProps) {
+export function LowStockList({ items, threshold, error }: LowStockListProps) {
+  const router = useRouter()
   const [copiedSku, setCopiedSku] = useState<string | null>(null)
+  const [thresholdInput, setThresholdInput] = useState(String(threshold))
+  const [prevThreshold, setPrevThreshold] = useState(threshold)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  if (threshold !== prevThreshold) {
+    setPrevThreshold(threshold)
+    setThresholdInput(String(threshold))
+  }
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   const formatOptions = (options: Record<string, unknown> | null | undefined) => {
     if (!options || typeof options !== 'object') return ''
@@ -28,51 +53,93 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
       .join(', ')
   }
 
-  const handleCopySku = (sku: string) => {
-    navigator.clipboard.writeText(sku)
-    setCopiedSku(sku)
-    setTimeout(() => setCopiedSku(null), 1800)
+  const handleCopySku = async (sku: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(sku)
+      setCopiedSku(sku)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedSku((curr) => (curr === sku ? null : curr))
+        copyTimerRef.current = null
+      }, 1800)
+    } catch (err) {
+      console.error(
+        'Failed to copy SKU to clipboard:',
+        err instanceof Error ? err.message : 'Clipboard unavailable'
+      )
+      setCopiedSku(null)
+    }
   }
+
+  const navigateWithThreshold = (nextThreshold: number) => {
+    setThresholdInput(String(nextThreshold))
+    if (nextThreshold === DEFAULT_LOW_STOCK_THRESHOLD) {
+      router.push('/admin', { scroll: false })
+    } else {
+      router.push(`/admin?threshold=${nextThreshold}`, { scroll: false })
+    }
+  }
+
+  const handleThresholdSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    navigateWithThreshold(parseLowStockThreshold(thresholdInput))
+  }
+
+  const hasError = Boolean(error)
 
   return (
     <section
       id="low-stock-panel"
       aria-labelledby="low-stock-heading"
-      className="bg-adm-surface border border-adm-border rounded-2xl overflow-hidden shadow-subtle"
+      className="scroll-mt-4 bg-adm-surface border border-adm-border rounded-2xl overflow-hidden shadow-subtle"
     >
       <div className="p-5 sm:px-6 border-b border-adm-border flex flex-col sm:flex-row justify-between sm:items-center gap-4">
         <div className="flex items-center gap-3">
           <div
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-              items.length > 0
-                ? 'border-adm-warning-border bg-adm-warning-bg text-adm-warning'
-                : 'border-adm-success-border bg-adm-success-bg text-adm-success'
+              hasError
+                ? 'border-adm-danger-border bg-adm-danger-bg text-adm-danger'
+                : items.length > 0
+                  ? 'border-adm-warning-border bg-adm-warning-bg text-adm-warning'
+                  : 'border-adm-success-border bg-adm-success-bg text-adm-success'
             }`}
           >
             <AlertTriangle className="h-4 w-4" aria-hidden="true" />
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 id="low-stock-heading" className="admin-section-title text-adm-fg">
-              Low Stock Alerts
-            </h2>
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
-                items.length > 0
-                  ? 'border-adm-danger-border bg-adm-danger-bg text-adm-danger'
-                  : 'border-adm-success-border bg-adm-success-bg text-adm-success'
-              }`}
-            >
-              {items.length}
-            </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 id="low-stock-heading" className="admin-section-title text-adm-fg">
+                Low Stock Alerts
+              </h2>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                  hasError || items.length > 0
+                    ? 'border-adm-danger-border bg-adm-danger-bg text-adm-danger'
+                    : 'border-adm-success-border bg-adm-success-bg text-adm-success'
+                }`}
+              >
+                {hasError ? 'Error' : items.length}
+              </span>
+            </div>
+            <p className="text-xs text-adm-muted mt-0.5">
+              Active variants at or below {threshold} units
+            </p>
           </div>
         </div>
 
         {/* Threshold setting form */}
         <form
+          action="/admin"
           method="get"
-          className="flex items-center gap-2 bg-adm-surface-2 px-3 py-1.5 rounded-xl border border-adm-border shrink-0 self-start sm:self-auto"
+          onSubmit={handleThresholdSubmit}
+          className="flex flex-wrap items-center gap-2 bg-adm-surface-2 px-3 py-1.5 rounded-xl border border-adm-border shrink-0 self-start sm:self-auto max-w-full"
         >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-adm-muted" aria-hidden="true" />
+          <SlidersHorizontal className="h-3.5 w-3.5 text-adm-muted shrink-0" aria-hidden="true" />
           <label
             htmlFor="threshold"
             className="text-xs font-medium text-adm-fg-2 whitespace-nowrap"
@@ -83,17 +150,27 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
             id="threshold"
             name="threshold"
             type="number"
-            min="0"
-            max="100"
-            defaultValue={threshold}
-            className="w-14 min-h-[34px] text-center rounded-lg border border-adm-input-border bg-adm-surface font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+            min={MIN_LOW_STOCK_THRESHOLD}
+            max={MAX_LOW_STOCK_THRESHOLD}
+            value={thresholdInput}
+            onChange={(e) => setThresholdInput(e.target.value)}
+            className="w-16 min-h-[44px] sm:min-h-[36px] text-center rounded-lg border border-adm-input-border bg-adm-surface font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
           />
           <button
             type="submit"
-            className="min-h-[34px] px-3 rounded-lg bg-adm-accent text-adm-accent-fg text-xs font-semibold hover:bg-adm-accent-hover transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg bg-adm-accent text-adm-accent-fg text-xs font-semibold hover:bg-adm-accent-hover transition-colors cursor-pointer"
           >
             Update
           </button>
+          {threshold !== DEFAULT_LOW_STOCK_THRESHOLD && (
+            <button
+              type="button"
+              onClick={() => navigateWithThreshold(DEFAULT_LOW_STOCK_THRESHOLD)}
+              className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg border border-adm-border bg-adm-surface text-adm-fg-2 text-xs font-medium hover:bg-adm-surface-2 hover:text-adm-fg transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
         </form>
       </div>
 
@@ -118,7 +195,20 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-adm-border">
-            {items.length === 0 ? (
+            {hasError ? (
+              <tr>
+                <td colSpan={5} className="text-center py-10 px-4">
+                  <div
+                    role="alert"
+                    className="mx-auto flex max-w-md flex-col items-center justify-center gap-1.5 rounded-xl border border-adm-danger-border bg-adm-danger-bg px-4 py-4 text-adm-danger"
+                  >
+                    <CircleAlert className="h-5 w-5" aria-hidden="true" />
+                    <p className="text-sm font-semibold">Failed to load low stock alerts</p>
+                    <p className="text-xs">{error}</p>
+                  </div>
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
               <tr>
                 <td colSpan={5} className="text-center py-12 px-4">
                   <div className="flex flex-col items-center justify-center gap-2">
@@ -127,6 +217,9 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
                     </div>
                     <p className="text-sm font-semibold text-adm-fg">
                       All stock levels are healthy
+                    </p>
+                    <p className="text-xs text-adm-muted">
+                      No active variants at or below {threshold} units.
                     </p>
                   </div>
                 </td>
@@ -154,7 +247,7 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
                             onClick={() => handleCopySku(item.sku!)}
                             aria-label={`Copy SKU ${item.sku}`}
                             title="Copy SKU"
-                            className="p-1 -m-1 text-adm-muted hover:text-adm-fg transition-colors cursor-pointer"
+                            className="inline-flex min-h-[36px] min-w-[36px] -my-2 -mr-2 items-center justify-center text-adm-muted hover:text-adm-fg transition-colors cursor-pointer"
                           >
                             {copiedSku === item.sku ? (
                               <Check className="h-3.5 w-3.5 text-adm-success" aria-hidden="true" />
@@ -195,7 +288,7 @@ export function LowStockList({ items, threshold }: LowStockListProps) {
                       <Link
                         id={`admin-edit-low-stock-${item.id}`}
                         href={`/admin/products/${item.product_id}`}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-3 py-1.5 text-xs font-semibold text-adm-fg hover:border-adm-accent-border hover:bg-adm-accent-tint hover:text-adm-accent-text transition-colors"
+                        className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-3 py-1.5 text-xs font-semibold text-adm-fg hover:border-adm-accent-border hover:bg-adm-accent-tint hover:text-adm-accent-text transition-colors"
                       >
                         <span>Restock</span>
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

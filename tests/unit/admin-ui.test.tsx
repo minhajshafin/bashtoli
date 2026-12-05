@@ -80,6 +80,8 @@ import {
   DeleteProductButton,
 } from '@/components/admin/product-row-controls'
 import { DeleteCategoryButton } from '@/components/admin/delete-category-button'
+import { DashboardStats } from '@/components/admin/dashboard-stats'
+import { LowStockList } from '@/components/admin/low-stock-list'
 import type { AdminOrderSummary } from '@/lib/queries/orders'
 import type { StaffMember } from '@/lib/actions/staff'
 
@@ -356,6 +358,81 @@ describe('Admin UI components', () => {
       })
       const fd = mockDeleteCategory.mock.calls[0][1] as FormData
       expect(fd.get('id')).toBe('c-empty')
+    })
+  })
+
+  describe('LowStockList & DashboardStats', () => {
+    it('syncs threshold input across navigation, updates via router.push without scrolling, and copies SKU safely', async () => {
+      mockClipboardWriteText.mockResolvedValue(undefined)
+      const items = [
+        {
+          id: 'v-1',
+          product_id: 'p-1',
+          product_name: 'Fountain Pen',
+          sku: 'PEN-001',
+          stock_qty: 2,
+          option_values: { Nib: 'Fine' },
+        },
+      ]
+
+      const { rerender } = renderWithAdminProviders(
+        <LowStockList items={items} threshold={5} />
+      )
+
+      const thresholdInput = screen.getByLabelText('Threshold') as HTMLInputElement
+      expect(thresholdInput).toHaveValue(5)
+
+      fireEvent.change(thresholdInput, { target: { value: '12' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+      expect(mockRouterPush).toHaveBeenCalledWith('/admin?threshold=12', { scroll: false })
+
+      rerender(
+        <ToastProvider variant="admin">
+          <AdminConfirmDialogProvider>
+            <LowStockList items={items} threshold={12} />
+          </AdminConfirmDialogProvider>
+        </ToastProvider>
+      )
+      expect(screen.getByLabelText('Threshold')).toHaveValue(12)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+      expect(mockRouterPush).toHaveBeenCalledWith('/admin', { scroll: false })
+
+      rerender(
+        <ToastProvider variant="admin">
+          <AdminConfirmDialogProvider>
+            <LowStockList items={items} threshold={5} />
+          </AdminConfirmDialogProvider>
+        </ToastProvider>
+      )
+      expect(screen.getByLabelText('Threshold')).toHaveValue(5)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy SKU PEN-001' }))
+      await waitFor(() => {
+        expect(mockClipboardWriteText).toHaveBeenCalledWith('PEN-001')
+      })
+    })
+
+    it('renders explicit error states on LowStockList and DashboardStats instead of false healthy indicators', () => {
+      renderWithAdminProviders(
+        <>
+          <DashboardStats
+            metrics={{
+              todayOrderCount: 0,
+              todayRevenue: 0,
+              pendingOrderCount: 0,
+              lowStockCount: 0,
+              error: 'database timeout',
+            }}
+          />
+          <LowStockList items={[]} threshold={5} error="database timeout" />
+        </>
+      )
+
+      expect(screen.getByText('Failed to load low stock alerts')).toBeInTheDocument()
+      expect(screen.getByText('database timeout')).toBeInTheDocument()
+      expect(screen.queryByText('All stock levels are healthy')).not.toBeInTheDocument()
+      expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(4)
     })
   })
 })

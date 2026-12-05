@@ -223,6 +223,7 @@ export async function saveProductOptionsAndValues(
     .eq('id', productId)
     .maybeSingle()
 
+  revalidatePath('/admin')
   revalidatePath(PRODUCTS_PATH)
   revalidatePath(`${PRODUCTS_PATH}/${productId}`)
   revalidatePath('/')

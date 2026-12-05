@@ -28,7 +28,12 @@ import {
   fetchAdminProductDetail,
   ADMIN_PRODUCTS_PAGE_SIZE,
 } from '@/lib/queries/admin-products'
-import { fetchDashboardMetrics, fetchLowStockList } from '@/lib/queries/dashboard'
+import {
+  fetchDashboardMetrics,
+  fetchLowStockAlerts,
+  fetchLowStockList,
+} from '@/lib/queries/dashboard'
+import { parseLowStockThreshold } from '@/lib/constants/low-stock'
 import { getAdminHeroSlides, getStorefrontHeroSlides } from '@/lib/queries/hero-slides'
 import {
   getAdminCategoryCollageData,
@@ -239,8 +244,12 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       await expect(fetchLowStockList()).rejects.toThrow('Unauthorized: Admin access required.')
     })
 
-    it('computes today non-cancelled revenue, counts, and falls back safely on DB error', async () => {
+    it('computes today non-cancelled revenue, active low-stock counts, and surfaces error state on DB failure', async () => {
       setDashboardCaller('staff')
+      const mockLowLte = vi.fn().mockResolvedValue({ count: 3, error: null })
+      const mockLowProdEq = vi.fn(() => ({ lte: mockLowLte }))
+      const mockLowVarEq = vi.fn(() => ({ eq: mockLowProdEq }))
+
       mockServerFrom
         // today order count
         .mockReturnValueOnce({
@@ -261,9 +270,9 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
         .mockReturnValueOnce({
           select: () => ({ eq: vi.fn().mockResolvedValue({ count: 2, error: null }) }),
         })
-        // low stock count
+        // low stock count (active variant + active product)
         .mockReturnValueOnce({
-          select: () => ({ lte: vi.fn().mockResolvedValue({ count: 3, error: null }) }),
+          select: () => ({ eq: mockLowVarEq }),
         })
 
       const metrics = await fetchDashboardMetrics(5)
@@ -273,6 +282,9 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
         pendingOrderCount: 2,
         lowStockCount: 3,
       })
+      expect(mockLowVarEq).toHaveBeenCalledWith('active', true)
+      expect(mockLowProdEq).toHaveBeenCalledWith('products.active', true)
+      expect(mockLowLte).toHaveBeenCalledWith('stock_qty', 5)
 
       vi.spyOn(console, 'error').mockImplementation(() => {})
       setDashboardCaller('admin')
@@ -284,40 +296,48 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
         todayRevenue: 0,
         pendingOrderCount: 0,
         lowStockCount: 0,
+        error: 'db fail',
       })
     })
 
-    it('fetchLowStockList maps product names with Unknown Product fallback', async () => {
+    it('fetchLowStockAlerts filters active variants and published products, maps fallbacks, and reports errors cleanly', async () => {
       setDashboardCaller('admin')
+      const mockOrderId = vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: 'v1',
+            product_id: 'p1',
+            sku: 'PEN-01',
+            stock_qty: 1,
+            option_values: { Nib: 'F' },
+            products: { name: 'Ink Pen' },
+          },
+          {
+            id: 'v2',
+            product_id: 'p2',
+            sku: null,
+            stock_qty: 3,
+            option_values: null,
+            products: null,
+          },
+        ],
+        error: null,
+      })
+      const mockOrderStock = vi.fn(() => ({ order: mockOrderId }))
+      const mockLte = vi.fn(() => ({ order: mockOrderStock }))
+      const mockProdActiveEq = vi.fn(() => ({ lte: mockLte }))
+      const mockVarActiveEq = vi.fn(() => ({ eq: mockProdActiveEq }))
+
       mockServerFrom.mockReturnValueOnce({
         select: () => ({
-          lte: () => ({
-            order: vi.fn().mockResolvedValue({
-              data: [
-                {
-                  id: 'v1',
-                  product_id: 'p1',
-                  sku: 'PEN-01',
-                  stock_qty: 1,
-                  option_values: { Nib: 'F' },
-                  products: { name: 'Ink Pen' },
-                },
-                {
-                  id: 'v2',
-                  product_id: 'p2',
-                  sku: null,
-                  stock_qty: 3,
-                  option_values: null,
-                  products: null,
-                },
-              ],
-              error: null,
-            }),
-          }),
+          eq: mockVarActiveEq,
         }),
       })
 
       const items = await fetchLowStockList(4)
+      expect(mockVarActiveEq).toHaveBeenCalledWith('active', true)
+      expect(mockProdActiveEq).toHaveBeenCalledWith('products.active', true)
+      expect(mockLte).toHaveBeenCalledWith('stock_qty', 4)
       expect(items).toEqual([
         {
           id: 'v1',
@@ -336,6 +356,42 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
           option_values: null,
         },
       ])
+
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      setDashboardCaller('staff')
+      mockServerFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              lte: () => ({
+                order: () => ({
+                  order: vi.fn().mockResolvedValue({
+                    data: null,
+                    error: { message: 'low stock query failed' },
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      })
+
+      expect(await fetchLowStockAlerts(5)).toEqual({
+        items: [],
+        error: 'low stock query failed',
+      })
+    })
+
+    it('parseLowStockThreshold parses and clamps valid integers while falling back to default 5', () => {
+      expect(parseLowStockThreshold(undefined)).toBe(5)
+      expect(parseLowStockThreshold('')).toBe(5)
+      expect(parseLowStockThreshold('abc')).toBe(5)
+      expect(parseLowStockThreshold('5abc')).toBe(5)
+      expect(parseLowStockThreshold('-1')).toBe(5)
+      expect(parseLowStockThreshold('0')).toBe(0)
+      expect(parseLowStockThreshold('18')).toBe(18)
+      expect(parseLowStockThreshold('250')).toBe(100)
+      expect(parseLowStockThreshold(Number.NaN)).toBe(5)
     })
   })
 
