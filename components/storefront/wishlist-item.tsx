@@ -10,6 +10,8 @@ import { useCart } from '@/lib/cart/cart-context'
 import { useToast } from '@/components/ui/toast'
 import { Trash2, ShoppingBag, Check } from 'lucide-react'
 import { formatPrice } from '@/lib/utils/format-price'
+import { DEFAULT_LOW_STOCK_THRESHOLD } from '@/lib/constants/low-stock'
+import { LowStockBadge } from '@/components/ui/badge'
 
 export interface MappedWishlistItem {
   id: string
@@ -30,6 +32,7 @@ export interface MappedWishlistItem {
 
 interface WishlistItemProps {
   product: MappedWishlistItem
+  lowStockThreshold?: number
   priority?: boolean
 }
 
@@ -38,7 +41,11 @@ interface WishlistItemProps {
  * Renders a tactile, thumb-friendly horizontal card on mobile (< 640px)
  * and an expansive artisanal vertical card on desktop (>= 640px).
  */
-export function WishlistItem({ product, priority = false }: WishlistItemProps) {
+export function WishlistItem({
+  product,
+  lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD,
+  priority = false,
+}: WishlistItemProps) {
   const router = useRouter()
   const { addItem } = useCart()
   const { toast } = useToast()
@@ -46,6 +53,10 @@ export function WishlistItem({ product, priority = false }: WishlistItemProps) {
   const [isJustAdded, setIsJustAdded] = useState(false)
 
   const activePrice = product.defaultVariant?.price ?? product.base_price
+  const isLowStock =
+    !product.isSoldOut &&
+    product.stockQty > 0 &&
+    product.stockQty <= lowStockThreshold
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -123,16 +134,14 @@ export function WishlistItem({ product, priority = false }: WishlistItemProps) {
                 )}
                 {/* Stock badge */}
                 {product.isSoldOut ? (
-                  <span className="inline-flex items-center rounded-full bg-terracotta-500/20 px-2 py-0.2 text-[9px] font-sans font-semibold text-terracotta-300 border border-terracotta-500/40 shrink-0">
+                  <span className="inline-flex items-center rounded-full bg-terracotta-500/20 px-2 py-0.5 text-[9px] font-sans font-semibold text-terracotta-300 border border-terracotta-500/40 shrink-0">
                     Sold Out
                   </span>
-                ) : product.stockQty <= 5 ? (
-                  <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2 py-0.2 text-[9px] font-sans font-semibold text-amber-300 border border-amber-500/40 shrink-0">
-                    Only {product.stockQty} left
-                  </span>
+                ) : isLowStock ? (
+                  <LowStockBadge count={product.stockQty} surface="dark" size="xs" className="shrink-0" />
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.2 text-[9px] font-sans font-semibold text-emerald-300 border border-emerald-500/40 shrink-0">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 inline-block" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-forest-500/20 px-2 py-0.5 text-[9px] font-sans font-semibold text-forest-200 border border-forest-500/40 shrink-0">
+                    <span className="h-1.5 w-1.5 rounded-full bg-forest-300 inline-block" />
                     In Stock
                   </span>
                 )}
@@ -249,13 +258,11 @@ export function WishlistItem({ product, priority = false }: WishlistItemProps) {
           {/* Stock badge top left */}
           <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
             {product.isSoldOut ? (
-              <span className="inline-flex items-center rounded-full bg-terracotta-500/90 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-cream-50 uppercase shadow-xs">
+              <span className="inline-flex items-center rounded-full bg-terracotta-100/95 border border-terracotta-300/60 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-terracotta-800 uppercase shadow-xs">
                 Sold Out
               </span>
-            ) : product.stockQty <= 5 ? (
-              <span className="inline-flex items-center rounded-full bg-amber-600/90 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-cream-50 uppercase shadow-xs">
-                Only {product.stockQty} left
-              </span>
+            ) : isLowStock ? (
+              <LowStockBadge count={product.stockQty} surface="light" size="sm" />
             ) : null}
           </div>
         </div>

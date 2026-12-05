@@ -125,9 +125,9 @@ export const AddToCartButton = React.memo(function AddToCartButton({
         )}
       </div>
 
-      {/* Desktop Purchase Flow (Unchanged) */}
+      {/* Desktop Purchase Flow (Single stock status pill stays on Price row) */}
       <div className="hidden sm:flex flex-col gap-4">
-        {/* Quantity Picker & Stock Status */}
+        {/* Quantity Picker */}
         <div className="flex items-center gap-3.5">
           <div className="flex items-center h-11 rounded-xl border border-forest-200/80 bg-cream-50/80 px-1 shadow-2xs">
             <button
@@ -158,28 +158,6 @@ export const AddToCartButton = React.memo(function AddToCartButton({
               </svg>
             </button>
           </div>
-
-          {/* Stock status badge */}
-          {!isNoVariantSelected && (
-            <div>
-              {isOutOfStock ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-medium bg-btn-danger-bg/10 text-btn-danger-bg border border-btn-danger-border/30">
-                  <span className="h-1.5 w-1.5 rounded-full bg-btn-danger-bg" />
-                  Sold Out
-                </span>
-              ) : stockQty !== undefined && stockQty <= 3 ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-medium bg-btn-warning-bg/10 text-btn-warning-border border border-btn-warning-border/30">
-                  <span className="h-1.5 w-1.5 rounded-full bg-btn-warning-border animate-pulse" />
-                  Only {stockQty} left in stock
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-medium bg-forest-600/10 text-forest-800 border border-forest-600/25">
-                  <span className="h-1.5 w-1.5 rounded-full bg-forest-600" />
-                  In Stock ({stockQty} available)
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Action Buttons: Add to Bag & Buy Now */}

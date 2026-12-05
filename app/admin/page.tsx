@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { connection } from 'next/server'
 import { Plus, ShoppingBag } from 'lucide-react'
 import { fetchDashboardMetrics, fetchLowStockAlerts } from '@/lib/queries/dashboard'
+import { getLowStockThreshold } from '@/lib/queries/store-settings'
 import { parseLowStockThreshold } from '@/lib/constants/low-stock'
 import { DashboardStats } from '@/components/admin/dashboard-stats'
 import { LowStockList } from '@/components/admin/low-stock-list'
@@ -27,7 +28,11 @@ interface PageProps {
 export default async function AdminPage({ searchParams }: PageProps) {
   await connection()
   const resolvedSearchParams = await searchParams
-  const threshold = parseLowStockThreshold(resolvedSearchParams?.threshold)
+  const persistedThreshold = await getLowStockThreshold()
+  const threshold =
+    resolvedSearchParams?.threshold !== undefined
+      ? parseLowStockThreshold(resolvedSearchParams.threshold)
+      : persistedThreshold
 
   const [metrics, lowStockAlerts] = await Promise.all([
     fetchDashboardMetrics(threshold),

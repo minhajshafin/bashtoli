@@ -1,8 +1,18 @@
 'use client'
 
-import React, { useState, useRef, useEffect } from 'react'
-import Link from 'next/link'
+import React, { useState, useRef, useEffect, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import type { LowStockItem } from '@/lib/queries/dashboard'
+import { updateLowStockThresholdAction } from '@/lib/actions/store-settings'
+import { useToast } from '@/components/ui/toast'
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MIN_LOW_STOCK_THRESHOLD,
+  MAX_LOW_STOCK_THRESHOLD,
+  parseLowStockThreshold,
+} from '@/lib/constants/low-stock'
+
+import Link from 'next/link'
 import {
   AlertTriangle,
   SlidersHorizontal,
@@ -12,13 +22,6 @@ import {
   ArrowRight,
   CircleAlert,
 } from 'lucide-react'
-import type { LowStockItem } from '@/lib/queries/dashboard'
-import {
-  DEFAULT_LOW_STOCK_THRESHOLD,
-  MIN_LOW_STOCK_THRESHOLD,
-  MAX_LOW_STOCK_THRESHOLD,
-  parseLowStockThreshold,
-} from '@/lib/constants/low-stock'
 
 interface LowStockListProps {
   items: LowStockItem[]
@@ -28,6 +31,9 @@ interface LowStockListProps {
 
 export function LowStockList({ items, threshold, error }: LowStockListProps) {
   const router = useRouter()
+  const { toast } = useToast()
+  const [isPending, startTransition] = useTransition()
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [copiedSku, setCopiedSku] = useState<string | null>(null)
   const [thresholdInput, setThresholdInput] = useState(String(threshold))
   const [prevThreshold, setPrevThreshold] = useState(threshold)
@@ -76,18 +82,30 @@ export function LowStockList({ items, threshold, error }: LowStockListProps) {
     }
   }
 
-  const navigateWithThreshold = (nextThreshold: number) => {
+  const savePersistedThreshold = (nextThreshold: number) => {
     setThresholdInput(String(nextThreshold))
-    if (nextThreshold === DEFAULT_LOW_STOCK_THRESHOLD) {
-      router.push('/admin', { scroll: false })
-    } else {
-      router.push(`/admin?threshold=${nextThreshold}`, { scroll: false })
-    }
+    setSaveError(null)
+    startTransition(async () => {
+      const res = await updateLowStockThresholdAction(nextThreshold)
+      if (!res.success) {
+        const msg = res.error || 'Failed to update low-stock threshold.'
+        setSaveError(msg)
+        toast(msg, 'error')
+        return
+      }
+      const saved = res.threshold ?? nextThreshold
+      setThresholdInput(String(saved))
+      toast(`Low-stock threshold updated to ${saved} units.`, 'success')
+      if (typeof window !== 'undefined' && window.location.search.includes('threshold=')) {
+        router.replace('/admin', { scroll: false })
+      }
+      router.refresh()
+    })
   }
 
   const handleThresholdSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    navigateWithThreshold(parseLowStockThreshold(thresholdInput))
+    savePersistedThreshold(parseLowStockThreshold(thresholdInput))
   }
 
   const hasError = Boolean(error)
@@ -133,45 +151,55 @@ export function LowStockList({ items, threshold, error }: LowStockListProps) {
         </div>
 
         {/* Threshold setting form */}
-        <form
-          action="/admin"
-          method="get"
-          onSubmit={handleThresholdSubmit}
-          className="flex flex-wrap items-center gap-2 bg-adm-surface-2 px-3 py-1.5 rounded-xl border border-adm-border shrink-0 self-start sm:self-auto max-w-full"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-adm-muted shrink-0" aria-hidden="true" />
-          <label
-            htmlFor="threshold"
-            className="text-xs font-medium text-adm-fg-2 whitespace-nowrap"
+        <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0 self-start sm:self-auto max-w-full">
+          <form
+            action="/admin"
+            method="get"
+            onSubmit={handleThresholdSubmit}
+            className="flex flex-wrap items-center gap-2 bg-adm-surface-2 px-3 py-1.5 rounded-xl border border-adm-border max-w-full"
           >
-            Threshold
-          </label>
-          <input
-            id="threshold"
-            name="threshold"
-            type="number"
-            min={MIN_LOW_STOCK_THRESHOLD}
-            max={MAX_LOW_STOCK_THRESHOLD}
-            value={thresholdInput}
-            onChange={(e) => setThresholdInput(e.target.value)}
-            className="w-16 min-h-[44px] sm:min-h-[36px] text-center rounded-lg border border-adm-input-border bg-adm-surface font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
-          />
-          <button
-            type="submit"
-            className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg bg-adm-accent text-adm-accent-fg text-xs font-semibold hover:bg-adm-accent-hover transition-colors cursor-pointer"
-          >
-            Update
-          </button>
-          {threshold !== DEFAULT_LOW_STOCK_THRESHOLD && (
-            <button
-              type="button"
-              onClick={() => navigateWithThreshold(DEFAULT_LOW_STOCK_THRESHOLD)}
-              className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg border border-adm-border bg-adm-surface text-adm-fg-2 text-xs font-medium hover:bg-adm-surface-2 hover:text-adm-fg transition-colors cursor-pointer"
+            <SlidersHorizontal className="h-3.5 w-3.5 text-adm-muted shrink-0" aria-hidden="true" />
+            <label
+              htmlFor="threshold"
+              className="text-xs font-medium text-adm-fg-2 whitespace-nowrap"
             >
-              Reset
+              Threshold
+            </label>
+            <input
+              id="threshold"
+              name="threshold"
+              type="number"
+              min={MIN_LOW_STOCK_THRESHOLD}
+              max={MAX_LOW_STOCK_THRESHOLD}
+              disabled={isPending}
+              value={thresholdInput}
+              onChange={(e) => setThresholdInput(e.target.value)}
+              className="w-16 min-h-[44px] sm:min-h-[36px] text-center rounded-lg border border-adm-input-border bg-adm-surface font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={isPending}
+              className="min-h-[44px] sm:min-h-[36px] px-3 rounded-lg bg-adm-accent text-adm-accent-fg text-xs font-semibold hover:bg-adm-accent-hover transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isPending ? 'Saving...' : 'Update'}
             </button>
+            {threshold !== DEFAULT_LOW_STOCK_THRESHOLD && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => savePersistedThreshold(DEFAULT_LOW_STOCK_THRESHOLD)}
+                className="min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg border border-adm-border bg-adm-surface text-adm-fg-2 text-xs font-medium hover:bg-adm-surface-2 hover:text-adm-fg transition-colors cursor-pointer disabled:opacity-60"
+              >
+                Reset
+              </button>
+            )}
+          </form>
+          {saveError && (
+            <p role="alert" className="text-xs font-medium text-adm-danger">
+              {saveError}
+            </p>
           )}
-        </form>
+        </div>
       </div>
 
       {/* Responsive Table */}

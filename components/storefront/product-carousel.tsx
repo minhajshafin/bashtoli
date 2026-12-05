@@ -4,8 +4,15 @@ import React, { useRef } from 'react'
 import Link from 'next/link'
 import { ProductCard } from '@/components/storefront/product-card'
 import type { ProductWithDetails } from '@/lib/queries/products'
+import { DEFAULT_LOW_STOCK_THRESHOLD } from '@/lib/constants/low-stock'
 
-export function ProductCarousel({ products }: { products: ProductWithDetails[] }) {
+export function ProductCarousel({
+  products,
+  lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD,
+}: {
+  products: ProductWithDetails[]
+  lowStockThreshold?: number
+}) {
   const trackRef = useRef<HTMLDivElement>(null)
 
   if (!products || products.length === 0) return null
@@ -87,7 +94,7 @@ export function ProductCarousel({ products }: { products: ProductWithDetails[] }
               key={p.id}
               className="carousel-card-item shrink-0 w-[140px] sm:w-[180px] md:w-[195px] lg:w-[205px] snap-start"
             >
-              <ProductCard product={p} />
+              <ProductCard product={p} lowStockThreshold={lowStockThreshold} />
             </div>
           ))}
         </div>

@@ -124,7 +124,7 @@ test.describe('Admin Low Stock Alert System', () => {
       await expect(panel.getByText(inactiveVarName)).toHaveCount(0)
       await expect(panel.getByText(draftProdName)).toHaveCount(0)
 
-      // Update threshold to 1 -> hides stock=2 item; Reset restores default 5
+      // Update threshold to 1 -> persists in DB across navigation/reload, hides stock=2 item on Admin & PDP
       const thresholdSpinbutton = panel.getByRole('spinbutton', { name: 'Threshold' })
       await expect(async () => {
         await thresholdSpinbutton.fill('1')
@@ -132,12 +132,47 @@ test.describe('Admin Low Stock Alert System', () => {
       }).toPass({ timeout: 10000 })
       await panel.getByRole('button', { name: 'Update' }).click()
 
-      await expect(page).toHaveURL(/\/admin\?threshold=1$/)
+      await expect(page.getByText('Low-stock threshold updated to 1 units.')).toBeVisible({
+        timeout: 15000,
+      })
+      await expect(page).toHaveURL(/\/admin$/)
+      await expect(panel.getByText(activeName)).toHaveCount(0)
+      await expect(panel).toContainText('Active variants at or below 1 units')
+
+      // Navigate away and reload to verify persistence (no URL-param reset)
+      await page
+        .getByRole('navigation', { name: 'Admin Sections' })
+        .getByRole('link', { name: 'Products' })
+        .click()
+      await expect(page).toHaveURL(/\/admin\/products$/)
+      await page
+        .getByRole('navigation', { name: 'Admin Sections' })
+        .getByRole('link', { name: 'Dashboard' })
+        .click()
+      await expect(page).toHaveURL(/\/admin$/)
+      await page.reload()
+      await expect(panel.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('1', {
+        timeout: 15000,
+      })
       await expect(panel.getByText(activeName)).toHaveCount(0)
 
+      // Storefront PDP picks up threshold=1 dynamically (stock=2 is now In Stock, not low)
+      await page.goto(`/products/e2e-low-act-${uniqueSuffix}`)
+      const mainArea = page.getByRole('main')
+      await expect(mainArea.getByRole('heading', { name: activeName, level: 1 })).toBeVisible({
+        timeout: 15000,
+      })
+      await expect(mainArea.getByText('In Stock', { exact: true })).toBeVisible()
+      await expect(mainArea.getByText(/Only \d+ left/i)).toHaveCount(0)
+
+      // Return to /admin and Reset back to default 5
+      await page.goto('/admin')
+      await expect(panel.getByRole('button', { name: 'Reset' })).toBeVisible({ timeout: 15000 })
       await panel.getByRole('button', { name: 'Reset' }).click()
-      await expect(page).toHaveURL(/\/admin$/)
-      await expect(thresholdSpinbutton).toHaveValue('5')
+      await expect(page.getByText('Low-stock threshold updated to 5 units.')).toBeVisible({
+        timeout: 15000,
+      })
+      await expect(panel.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('5')
       await expect(panel).toContainText(activeName)
 
       // 360px mobile viewport layout check
@@ -168,6 +203,13 @@ test.describe('Admin Low Stock Alert System', () => {
       await expect(page).toHaveURL(/\/admin$/)
       await expect(page.locator('#low-stock-panel').getByText(activeName)).toHaveCount(0)
     } finally {
+      try {
+        await supabase
+          .from('store_settings')
+          .upsert({ id: 1, low_stock_threshold: 5, updated_at: new Date().toISOString() })
+      } catch {
+        // Ignore cleanup failure if migration 009 is not yet applied
+      }
       if (createdVariantIds.length > 0) {
         await supabase.from('product_variants').delete().in('id', createdVariantIds)
       }

@@ -1,6 +1,7 @@
 import { connection } from 'next/server'
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { requireUser } from '@/lib/supabase/require-user'
+import { getLowStockThreshold } from '@/lib/queries/store-settings'
 import React from 'react'
 import Link from 'next/link'
 import { WishlistItem, type MappedWishlistItem } from '@/components/storefront/wishlist-item'
@@ -40,11 +41,14 @@ export default async function WishlistPage() {
     // Fall back to user client
   }
 
-  // 1. Fetch wishlist item product IDs
-  const { data: wishlistEntries, error: wishError } = await dbClient
-    .from('wishlist')
-    .select('product_id')
-    .eq('user_id', user.id)
+  // 1. Fetch wishlist item product IDs and persisted low-stock threshold concurrently
+  const [{ data: wishlistEntries, error: wishError }, lowStockThreshold] = await Promise.all([
+    dbClient
+      .from('wishlist')
+      .select('product_id')
+      .eq('user_id', user.id),
+    getLowStockThreshold(),
+  ])
 
   if (wishError) {
     console.error('Error fetching wishlist entries:', wishError)
@@ -253,7 +257,12 @@ export default async function WishlistPage() {
           /* Populated Items */
           <div className="space-y-3.5 sm:space-y-0 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
             {wishlistProducts.map((product, idx) => (
-              <WishlistItem key={product.id} product={product} priority={idx === 0} />
+              <WishlistItem
+                key={product.id}
+                product={product}
+                lowStockThreshold={lowStockThreshold}
+                priority={idx === 0}
+              />
             ))}
           </div>
         )}

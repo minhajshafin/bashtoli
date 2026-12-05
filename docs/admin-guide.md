@@ -58,7 +58,7 @@ When you log in to `/admin`, the main dashboard displays critical real-time oper
 - **Today's Orders**: Total number of orders placed in the current 24-hour cycle.
 - **Pending Queue**: Highlighted badge showing orders awaiting staff phone confirmation or preparation.
 - **Revenue Snapshot**: Total gross sales for today's orders (COD value).
-- **Low-Stock Alert**: Urgent indicator listing any product variant at or below the configurable low-stock threshold (default: **5 units**). Clicking this jumps directly to the product inventory editor.
+- **Low-Stock Alert**: Urgent indicator listing any active product variant at or below the persisted store-wide threshold (`0–100`, default: **5 units**; setting `0` disables alerts). Updating or resetting the threshold in **Admin** (`store_settings`) persists across sessions and automatically updates both Admin alerts and storefront `Only N left` badges. Clicking an item jumps directly to the product inventory editor.
 
 ---
 

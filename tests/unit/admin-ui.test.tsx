@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 
 const mockRouterPush = vi.fn()
+const mockRouterReplace = vi.fn()
 const mockRouterRefresh = vi.fn()
 const mockUpdateOrderStatusAction = vi.fn()
 const mockDownloadOrdersCSV = vi.fn()
@@ -12,6 +13,7 @@ const mockToggleProductActive = vi.fn()
 const mockToggleProductFeatured = vi.fn()
 const mockDeleteProduct = vi.fn()
 const mockDeleteCategory = vi.fn()
+const mockUpdateLowStockThresholdAction = vi.fn()
 const mockClipboardWriteText = vi.fn()
 
 let currentSearchParams = ''
@@ -19,6 +21,7 @@ let currentSearchParams = ''
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: mockRouterPush,
+    replace: mockRouterReplace,
     refresh: mockRouterRefresh,
   }),
   usePathname: () => '/admin/orders',
@@ -66,6 +69,10 @@ vi.mock('@/lib/actions/categories', () => ({
   createCategory: vi.fn(),
   updateCategory: vi.fn(),
   deleteCategory: (...args: unknown[]) => mockDeleteCategory(...args),
+}))
+
+vi.mock('@/lib/actions/store-settings', () => ({
+  updateLowStockThresholdAction: (...args: unknown[]) => mockUpdateLowStockThresholdAction(...args),
 }))
 
 import { AdminConfirmDialogProvider } from '@/components/admin/admin-confirm-dialog'
@@ -362,8 +369,13 @@ describe('Admin UI components', () => {
   })
 
   describe('LowStockList & DashboardStats', () => {
-    it('syncs threshold input across navigation, updates via router.push without scrolling, and copies SKU safely', async () => {
+    it('persists threshold updates/resets via Server Action, surfaces errors, and copies SKU safely', async () => {
       mockClipboardWriteText.mockResolvedValue(undefined)
+      mockUpdateLowStockThresholdAction.mockResolvedValueOnce({
+        success: true,
+        threshold: 12,
+        error: null,
+      })
       const items = [
         {
           id: 'v-1',
@@ -384,7 +396,13 @@ describe('Admin UI components', () => {
 
       fireEvent.change(thresholdInput, { target: { value: '12' } })
       fireEvent.click(screen.getByRole('button', { name: 'Update' }))
-      expect(mockRouterPush).toHaveBeenCalledWith('/admin?threshold=12', { scroll: false })
+
+      await waitFor(() => {
+        expect(mockUpdateLowStockThresholdAction).toHaveBeenCalledWith(12)
+        expect(mockRouterRefresh).toHaveBeenCalledTimes(1)
+        expect(screen.getByText('Low-stock threshold updated to 12 units.')).toBeInTheDocument()
+      })
+      expect(mockRouterPush).not.toHaveBeenCalled()
 
       rerender(
         <ToastProvider variant="admin">
@@ -395,8 +413,29 @@ describe('Admin UI components', () => {
       )
       expect(screen.getByLabelText('Threshold')).toHaveValue(12)
 
+      mockUpdateLowStockThresholdAction.mockResolvedValueOnce({
+        success: false,
+        error: 'Database setup required.',
+      })
       fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
-      expect(mockRouterPush).toHaveBeenCalledWith('/admin', { scroll: false })
+      await waitFor(() => {
+        expect(mockUpdateLowStockThresholdAction).toHaveBeenCalledWith(5)
+        const inlineAlert = screen
+          .getAllByRole('alert')
+          .find((el) => el.tagName === 'P')
+        expect(inlineAlert).toHaveTextContent('Database setup required.')
+      })
+
+      mockUpdateLowStockThresholdAction.mockResolvedValueOnce({
+        success: true,
+        threshold: 5,
+        error: null,
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+      await waitFor(() => {
+        expect(mockUpdateLowStockThresholdAction).toHaveBeenCalledTimes(3)
+        expect(mockRouterRefresh).toHaveBeenCalledTimes(2)
+      })
 
       rerender(
         <ToastProvider variant="admin">

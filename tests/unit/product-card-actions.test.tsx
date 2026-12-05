@@ -2,10 +2,13 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ProductCard } from '@/components/storefront/product-card'
+import { ProductDetailClient } from '@/app/(storefront)/products/[slug]/product-client'
+import { getStorefrontStockSummary } from '@/lib/constants/low-stock'
 import { ToastProvider } from '@/components/ui/toast'
 import { WishlistProvider } from '@/lib/wishlist/wishlist-context'
 import { CartProvider } from '@/lib/cart/cart-context'
 import type { ProductWithDetails } from '@/lib/queries/products'
+import type { ProductDetailData } from '@/lib/queries/product-detail'
 
 // Mock next/image
 vi.mock('next/image', () => ({
@@ -164,5 +167,231 @@ describe('ProductCard Quick Actions', () => {
 
     // Verify instant direct navigation to checkout
     expect(mockPush).toHaveBeenCalledWith('/checkout')
+  })
+
+  it('summarizes active variant stock consistently via getStorefrontStockSummary', () => {
+    expect(getStorefrontStockSummary([])).toEqual({
+      totalStock: 0,
+      isSoldOut: false,
+      isLowStock: false,
+      activeVariantCount: 0,
+    })
+
+    expect(
+      getStorefrontStockSummary([
+        { active: true, stock_qty: 3 },
+        { active: false, stock_qty: 20 },
+      ])
+    ).toEqual({
+      totalStock: 3,
+      isSoldOut: false,
+      isLowStock: true,
+      activeVariantCount: 1,
+    })
+
+    expect(
+      getStorefrontStockSummary([
+        { active: true, stock_qty: 0 },
+        { active: true, stock_qty: 0 },
+      ])
+    ).toEqual({
+      totalStock: 0,
+      isSoldOut: true,
+      isLowStock: false,
+      activeVariantCount: 2,
+    })
+
+    expect(
+      getStorefrontStockSummary([
+        { active: true, stock_qty: 2 },
+        { active: true, stock_qty: 10 },
+      ])
+    ).toEqual({
+      totalStock: 12,
+      isSoldOut: false,
+      isLowStock: false,
+      activeVariantCount: 2,
+    })
+  })
+
+  it('renders low-stock badge on ProductCard when total active stock is 1..5 and hides when > 5 or sold out', () => {
+    const lowStockProduct: ProductWithDetails = {
+      ...mockProduct,
+      product_variants: [
+        { ...mockProduct.product_variants[0], id: 'v-low', stock_qty: 3, active: true },
+        { ...mockProduct.product_variants[0], id: 'v-inact', stock_qty: 40, active: false },
+      ],
+    }
+
+    const { rerender } = render(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={lowStockProduct} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.getByLabelText('Low stock: only 3 left')).toBeInTheDocument()
+    expect(screen.getByText('Only 3 left')).toBeInTheDocument()
+
+    // Healthy stock -> no low-stock badge
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={mockProduct} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+
+    // Sold out -> shows Sold Out, not Low Stock
+    const soldOutProduct: ProductWithDetails = {
+      ...mockProduct,
+      product_variants: [{ ...mockProduct.product_variants[0], stock_qty: 0, active: true }],
+    }
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={soldOutProduct} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+    expect(screen.getAllByText('Sold Out').length).toBeGreaterThanOrEqual(1)
+
+    // Respects custom persisted threshold prop
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={lowStockProduct} lowStockThreshold={2} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={mockProduct} lowStockThreshold={10} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    expect(screen.getByText('Only 10 left')).toBeInTheDocument()
+
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductCard product={lowStockProduct} lowStockThreshold={0} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+  })
+
+  it('shows a single non-redundant stock badge on ProductDetailClient using the configured threshold', () => {
+    const baseDetail: ProductDetailData = {
+      product: {
+        ...mockProduct,
+        productCategories: [mockProduct.categories!],
+      },
+      images: mockProduct.product_images,
+      options: [
+        {
+          id: 'opt-1',
+          product_id: mockProduct.id,
+          name: 'Ink',
+          sort_order: 0,
+          values: [
+            { id: 'val-1', option_id: 'opt-1', value: 'Black', sort_order: 0 },
+            { id: 'val-2', option_id: 'opt-1', value: 'Blue', sort_order: 1 },
+          ],
+        },
+      ],
+      variants: [
+        {
+          ...mockProduct.product_variants[0],
+          id: 'v-black',
+          stock_qty: 4,
+          option_values: { Ink: 'Black' },
+        },
+        {
+          ...mockProduct.product_variants[0],
+          id: 'v-blue',
+          stock_qty: 1,
+          option_values: { Ink: 'Blue' },
+        },
+      ],
+    }
+
+    // Aggregate active stock = 4 + 1 = 5 -> pre-selection badge shows Only 5 left
+    const { rerender } = render(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductDetailClient detailData={baseDetail} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.getByText('Only 5 left')).toBeInTheDocument()
+
+    // Select Black (stock = 4, > 3 and <= 5) -> renders single price-row pill (no duplicate AddToCartButton pill)
+    fireEvent.click(screen.getByRole('button', { name: 'Black' }))
+    expect(screen.getByText('Only 4 left')).toBeInTheDocument()
+    expect(screen.queryByText(/left in stock/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/available\)/i)).not.toBeInTheDocument()
+
+    // Healthy total (> 5) with one low variant -> no pre-selection badge until low variant is picked
+    const mixedDetail: ProductDetailData = {
+      ...baseDetail,
+      variants: [
+        { ...baseDetail.variants[0], stock_qty: 20 },
+        { ...baseDetail.variants[1], stock_qty: 5 },
+      ],
+    }
+
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductDetailClient detailData={mixedDetail} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Blue' }))
+    expect(screen.getByText('Only 5 left')).toBeInTheDocument()
+
+    // Respects custom persisted lowStockThreshold on PDP (after resetting selected option via fresh mount or toggling)
+    rerender(
+      <ToastProvider>
+        <WishlistProvider isLoggedIn={false}>
+          <CartProvider isLoggedIn={false}>
+            <ProductDetailClient detailData={baseDetail} lowStockThreshold={2} />
+          </CartProvider>
+        </WishlistProvider>
+      </ToastProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Black' }))
+    expect(screen.getByText('In Stock')).toBeInTheDocument()
+    expect(screen.queryByText(/Only \d+ left/i)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Blue' }))
+    expect(screen.getByText('Only 1 left')).toBeInTheDocument()
   })
 })

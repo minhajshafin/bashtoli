@@ -28,3 +28,35 @@ export function parseLowStockThreshold(
 
   return Math.min(MAX_LOW_STOCK_THRESHOLD, parsed)
 }
+
+export type StorefrontStockSummary = {
+  totalStock: number
+  isSoldOut: boolean
+  isLowStock: boolean
+  activeVariantCount: number
+}
+
+/**
+ * Summarizes sellable inventory across active variants for storefront badges.
+ */
+export function getStorefrontStockSummary(
+  variants: ReadonlyArray<{ active?: boolean | null; stock_qty: number | null }>,
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+): StorefrontStockSummary {
+  const activeVariants = variants.filter((v) => v.active !== false)
+  const totalStock = activeVariants.reduce(
+    (sum, v) => sum + Math.max(0, Number(v.stock_qty) || 0),
+    0,
+  )
+  const activeVariantCount = activeVariants.length
+  const isSoldOut = activeVariantCount > 0 && totalStock === 0
+  const isLowStock =
+    activeVariantCount > 0 && totalStock > 0 && totalStock <= threshold
+
+  return {
+    totalStock,
+    isSoldOut,
+    isLowStock,
+    activeVariantCount,
+  }
+}

@@ -242,6 +242,16 @@ Immutable security audit log of privileged administrative actions.
 | `new_role` | text | Assigned role |
 | `created_at` | timestamptz | Immutable timestamp |
 
+### store_settings
+
+Singleton store-wide operational settings row (`id = 1`, seeded with `low_stock_threshold = 5` by migration `009`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer (PK) | Fixed singleton key (`DEFAULT 1 CHECK (id = 1)`) |
+| `low_stock_threshold` | integer | Shared low-stock alert threshold (`0..100`, default `5`; `0` disables alerts) |
+| `updated_at` | timestamptz | Managed automatically by `trg_store_settings_updated_at` |
+
 ## 3. Indexes
 
 Create upfront:
@@ -294,6 +304,14 @@ Create upfront:
 | Operation | Rule |
 |---|---|
 | All | Own data only (`user_id` match) |
+
+### store_settings
+
+| Operation | Rule |
+|---|---|
+| SELECT | Public (anon/storefront and authenticated can read current threshold) |
+| INSERT / UPDATE | `staff` or `admin` role (`id = 1` enforced in `WITH CHECK`) |
+| DELETE | Revoked for `anon` and `authenticated` |
 
 ## 5. Inventory Rules
 
@@ -353,8 +371,9 @@ The database schema consists of **6 immutable baseline migrations** (`001`–`00
 | `006_storage.sql` | Provisions the `product-images` storage bucket (5 MB limit; JPEG, PNG, WebP), sets staff/admin storage RLS policies, and establishes initial table-level privilege hardening (restricts authenticated `orders` UPDATE to `(status)`, revokes direct table access from `anon`, and revokes `TRUNCATE`/`TRIGGER`/`REFERENCES`). |
 | `007_table_grants.sql` | Ensures explicit `GRANT`/`REVOKE` permissions and sequence grants across all 16 public tables (catalog public read + staff/admin write; customer CRUD on `profiles`, `addresses`, `carts`, `cart_items`, `wishlist`; `orders` restricted to `SELECT` + `UPDATE (status)` + `cancel_order` RPC) and reloads the PostgREST schema cache (`NOTIFY pgrst, 'reload schema'`). |
 | `008_product_categories.sql` | Creates the `public.product_categories` many-to-many join table with `idx_product_categories_category_id`, backfills existing `products.category_id` links, configures RLS policies (active products readable publicly; all reads and writes allowed for `staff`/`admin`), applies least-privilege `GRANT`/`REVOKE`, and reloads PostgREST schema cache. |
+| `009_store_settings.sql` | Creates the singleton `public.store_settings` table (`id = 1`, `low_stock_threshold integer DEFAULT 5 CHECK (0..100)`), attaches `set_updated_at()`, configures RLS (public `SELECT`; `staff`/`admin` `INSERT`/`UPDATE`), revokes `DELETE`/`TRUNCATE`/`TRIGGER`/`REFERENCES`, and reloads PostgREST schema cache. |
 
-> **Tip (One-Click Dashboard Provisioning)**: For manual setup in the Supabase Web Dashboard SQL Editor, a concatenated master script is provided at [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql). Copy and paste this single file to provision the entire schema in one step. Future schema changes must be added as new numbered migrations (`008_*.sql` onward) and concatenated into `master-schema.sql` via `node scripts/build-master-schema.mjs`.
+> **Tip (One-Click Dashboard Provisioning)**: For manual setup in the Supabase Web Dashboard SQL Editor, a concatenated master script is provided at [`supabase/scripts/master-schema.sql`](../supabase/scripts/master-schema.sql). Copy and paste this single file to provision the entire schema in one step. Future schema changes must be added as new numbered migrations (`010_*.sql` onward) and concatenated into `master-schema.sql` via `node scripts/build-master-schema.mjs`.
 
 ## 10. Security Hardening & Isolation Architecture
 

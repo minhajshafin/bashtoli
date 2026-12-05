@@ -11,14 +11,25 @@ import { useToast } from '@/components/ui/toast'
 import { startRouteProgress } from '@/components/storefront/route-progress-bar'
 import { formatPrice } from '@/lib/utils/format-price'
 import { formatCategoryNames } from '@/lib/utils/product-categories'
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  getStorefrontStockSummary,
+} from '@/lib/constants/low-stock'
+import { LowStockBadge } from '@/components/ui/badge'
 
 interface ProductCardProps {
   product: ProductWithDetails
   loading?: 'lazy' | 'eager'
   priority?: boolean
+  lowStockThreshold?: number
 }
 
-export const ProductCard = React.memo(function ProductCard({ product, loading = 'lazy', priority = false }: ProductCardProps) {
+export const ProductCard = React.memo(function ProductCard({
+  product,
+  loading = 'lazy',
+  priority = false,
+  lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD,
+}: ProductCardProps) {
   const router = useRouter()
   const [hovered, setHovered] = useState(false)
   const [isNavigating, setIsNavigating] = useState(false)
@@ -41,8 +52,8 @@ export const ProductCard = React.memo(function ProductCard({ product, loading = 
       ? Math.min(...activeVariants.map((v) => v.price))
       : product.base_price
 
-  const isSoldOut =
-    activeVariants.length > 0 && activeVariants.every((v) => v.stock_qty === 0)
+  const stockSummary = getStorefrontStockSummary(product.product_variants, lowStockThreshold)
+  const isSoldOut = stockSummary.isSoldOut
 
   const primaryImage =
     product.product_images?.find((img) => (img as { is_primary?: boolean }).is_primary) ||
@@ -271,6 +282,13 @@ export const ProductCard = React.memo(function ProductCard({ product, loading = 
             />
           </div>
         </div>
+
+        {/* Bottom-left Low Stock Alert Badge */}
+        {stockSummary.isLowStock && (
+          <div className="pointer-events-none absolute bottom-2 left-2 z-20">
+            <LowStockBadge count={stockSummary.totalStock} surface="light" size="sm" />
+          </div>
+        )}
       </div>
 
       {/* 3. Card Info & Actions Content Layer */}

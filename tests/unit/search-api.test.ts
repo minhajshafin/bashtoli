@@ -15,6 +15,7 @@ const mockSupabase = {
 }
 
 const mockCheckSearchRateLimit = vi.fn().mockResolvedValue({ limited: false })
+const mockGetLowStockThreshold = vi.fn().mockResolvedValue(5)
 
 vi.mock('@/lib/supabase/server', () => ({
   createPublicClient: () => mockSupabase,
@@ -24,10 +25,15 @@ vi.mock('@/lib/supabase/rate-limit', () => ({
   checkSearchRateLimit: (...args: unknown[]) => mockCheckSearchRateLimit(...args),
 }))
 
+vi.mock('@/lib/queries/store-settings', () => ({
+  getLowStockThreshold: (...args: unknown[]) => mockGetLowStockThreshold(...args),
+}))
+
 describe('GET /api/search', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockCheckSearchRateLimit.mockResolvedValue({ limited: false })
+    mockGetLowStockThreshold.mockResolvedValue(5)
 
     // Setup default mock chain
     mockSelect.mockReturnValue({ eq: mockEq })
@@ -69,6 +75,10 @@ describe('GET /api/search', () => {
             { url: 'https://example.com/image-2.jpg', sort_order: 2 },
             { url: 'https://example.com/image-1.jpg', sort_order: 1 },
           ],
+          product_variants: [
+            { stock_qty: 3, active: true },
+            { stock_qty: 0, active: false },
+          ],
         },
       ],
       error: null,
@@ -92,6 +102,9 @@ describe('GET /api/search', () => {
         price: 1250,
         categoryName: 'Writing Tools',
         imageUrl: 'https://example.com/image-1.jpg', // Lowest sort_order picked first
+        stockQty: 3,
+        isLowStock: true,
+        isSoldOut: false,
       },
     ])
   })
@@ -132,6 +145,34 @@ describe('GET /api/search', () => {
     expect(response.headers.get('Retry-After')).toBe('45')
     expect(json).toEqual({ error: 'Too many search requests. Please try again later.' })
     expect(mockSupabase.from).not.toHaveBeenCalled()
+  })
+
+  it('evaluates isLowStock against the persisted store low-stock threshold', async () => {
+    mockLimit.mockResolvedValue({
+      data: [
+        {
+          id: 'prod-2',
+          name: 'Brass Inkwell',
+          slug: 'brass-inkwell',
+          base_price: 850,
+          categories: { name: 'Desk', slug: 'desk' },
+          product_images: [{ url: 'https://example.com/inkwell.jpg', sort_order: 1 }],
+          product_variants: [{ stock_qty: 6, active: true }],
+        },
+      ],
+      error: null,
+    })
+
+    // Default threshold (5): stock 6 is healthy
+    let response = await GET(new Request('http://localhost:3000/api/search?q=inkwell'))
+    let json = await response.json()
+    expect(json.products[0].isLowStock).toBe(false)
+
+    // Raised threshold (8): stock 6 triggers low-stock alert
+    mockGetLowStockThreshold.mockResolvedValueOnce(8)
+    response = await GET(new Request('http://localhost:3000/api/search?q=inkwell'))
+    json = await response.json()
+    expect(json.products[0].isLowStock).toBe(true)
   })
 
   it('handles database error by returning empty products with 500 status', async () => {

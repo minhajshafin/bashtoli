@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Search, X, ArrowRight, BookOpen, PenTool, Sparkles } from 'lucide-react'
 import { formatPrice } from '@/lib/utils/format-price'
+import { LowStockBadge } from '@/components/ui/badge'
 
 interface SearchProduct {
   id: string
@@ -14,6 +15,9 @@ interface SearchProduct {
   price: number
   categoryName: string | null
   imageUrl: string | null
+  stockQty?: number
+  isLowStock?: boolean
+  isSoldOut?: boolean
 }
 
 interface MobileSearchOverlayProps {
@@ -232,7 +236,7 @@ export function MobileSearchOverlay({ isOpen, onClose }: MobileSearchOverlayProp
                       <p className="text-xs font-medium text-cream-100 truncate group-hover:text-gold-300 transition-colors">
                         {product.name}
                       </p>
-                      <div className="flex items-center gap-2 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
                         {product.categoryName && (
                           <span className="text-[10px] uppercase tracking-wider text-forest-400 font-medium">
                             {product.categoryName}
@@ -241,6 +245,13 @@ export function MobileSearchOverlay({ isOpen, onClose }: MobileSearchOverlayProp
                         <span className="text-xs font-bold text-gold-400 font-price">
                           {formatPrice(product.price)}
                         </span>
+                        {product.isSoldOut ? (
+                          <span className="inline-flex items-center rounded-full border border-terracotta-500/40 bg-terracotta-500/20 px-2 py-0.5 text-[9px] font-sans font-semibold text-terracotta-300">
+                            Sold Out
+                          </span>
+                        ) : product.isLowStock && typeof product.stockQty === 'number' ? (
+                          <LowStockBadge count={product.stockQty} surface="dark" size="xs" />
+                        ) : null}
                       </div>
                     </div>
 

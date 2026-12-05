@@ -1,4 +1,5 @@
 import { getProductDetail } from '@/lib/queries/product-detail'
+import { getLowStockThreshold } from '@/lib/queries/store-settings'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { ProductDetailClient } from './product-client'
@@ -81,7 +82,10 @@ export async function generateMetadata({ params }: ProductPageProps) {
  */
 export default async function ProductPage({ params }: ProductPageProps) {
   const resolvedParams = await params
-  const data = await getProductDetail(resolvedParams.slug)
+  const [data, lowStockThreshold] = await Promise.all([
+    getProductDetail(resolvedParams.slug),
+    getLowStockThreshold(),
+  ])
 
   if (!data) {
     notFound()
@@ -111,7 +115,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         </div>
 
         {/* Main product view split */}
-        <ProductDetailClient detailData={data} />
+        <ProductDetailClient detailData={data} lowStockThreshold={lowStockThreshold} />
       </Container>
     </div>
   )

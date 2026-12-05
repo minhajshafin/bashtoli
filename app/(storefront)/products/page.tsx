@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
 import { getStorefrontProducts, getStorefrontCategories } from '@/lib/queries/products'
+import { getLowStockThreshold } from '@/lib/queries/store-settings'
 import { ProductCard } from '@/components/storefront/product-card'
 import { CategoryFilter } from '@/components/storefront/category-filter'
 import { SortDropdown } from '@/components/storefront/sort-dropdown'
@@ -51,8 +52,8 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
 
   const limit = 12
 
-  // Fetch products and categories concurrently
-  const [{ products, totalCount }, categories] = await Promise.all([
+  // Fetch products, categories, and persisted low-stock threshold concurrently
+  const [{ products, totalCount }, categories, lowStockThreshold] = await Promise.all([
     getStorefrontProducts({
       categorySlug: activeCategorySlug,
       search: searchQuery,
@@ -61,6 +62,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
       limit,
     }),
     getStorefrontCategories(),
+    getLowStockThreshold(),
   ])
 
   const totalPages = Math.ceil(totalCount / limit)
@@ -143,6 +145,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
                 <ProductCard
                   key={product.id}
                   product={product}
+                  lowStockThreshold={lowStockThreshold}
                   priority={idx < 2}
                   loading={idx < 2 ? 'eager' : 'lazy'}
                 />

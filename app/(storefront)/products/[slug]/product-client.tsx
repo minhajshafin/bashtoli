@@ -13,15 +13,21 @@ import { useToast } from '@/components/ui/toast'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatPrice, formatPriceRange } from '@/lib/utils/format-price'
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  getStorefrontStockSummary,
+} from '@/lib/constants/low-stock'
 
 interface ProductDetailClientProps {
   detailData: ProductDetailData
+  lowStockThreshold?: number
   isLoggedIn?: boolean
   initialIsWishlisted?: boolean
 }
 
 export function ProductDetailClient({
   detailData,
+  lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD,
   isLoggedIn = false,
   initialIsWishlisted = false,
 }: ProductDetailClientProps) {
@@ -66,6 +72,11 @@ export function ProductDetailClient({
     const prices = variants.map((v) => v.price)
     return { lowestActivePrice: Math.min(...prices), highestActivePrice: Math.max(...prices) }
   }, [variants, product.base_price])
+
+  const productStockSummary = useMemo(
+    () => getStorefrontStockSummary(variants, lowStockThreshold),
+    [variants, lowStockThreshold]
+  )
 
   // Render price: single price or range if not selected yet
   const renderPrice = useCallback(() => {
@@ -171,23 +182,35 @@ export function ProductDetailClient({
               </span>
             </div>
 
-            {/* In Stock / Sold Out Badge */}
-            {isSelectionComplete && (
+            {/* In Stock / Low Stock / Sold Out Badge */}
+            {(isSelectionComplete || productStockSummary.isSoldOut || productStockSummary.isLowStock) && (
               <div className="shrink-0">
-                {selectedVariant?.stock_qty === 0 ? (
+                {isSelectionComplete ? (
+                  selectedVariant?.stock_qty === 0 || !selectedVariant ? (
+                    <Badge variant="danger" size="md" className="gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-btn-danger-bg" />
+                      Sold Out
+                    </Badge>
+                  ) : selectedVariant.stock_qty <= lowStockThreshold ? (
+                    <Badge variant="warning" size="md" className="gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-btn-warning-bg motion-safe:animate-pulse" />
+                      Only {selectedVariant.stock_qty} left
+                    </Badge>
+                  ) : (
+                    <Badge variant="success" size="md" className="gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-forest-600" />
+                      In Stock
+                    </Badge>
+                  )
+                ) : productStockSummary.isSoldOut ? (
                   <Badge variant="danger" size="md" className="gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-btn-danger-bg" />
                     Sold Out
                   </Badge>
-                ) : selectedVariant?.stock_qty !== undefined && selectedVariant.stock_qty <= 3 ? (
-                  <Badge variant="warning" size="md" className="gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-btn-warning-border animate-pulse" />
-                    Only {selectedVariant.stock_qty} left
-                  </Badge>
                 ) : (
-                  <Badge variant="success" size="md" className="gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-forest-600" />
-                    In Stock
+                  <Badge variant="warning" size="md" className="gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-btn-warning-bg motion-safe:animate-pulse" />
+                    Only {productStockSummary.totalStock} left
                   </Badge>
                 )}
               </div>

@@ -8,6 +8,8 @@ import {
   type CategorySummary,
   type JoinedProductCategoryRow,
 } from '@/lib/utils/product-categories'
+import { getStorefrontStockSummary } from '@/lib/constants/low-stock'
+import { getLowStockThreshold } from '@/lib/queries/store-settings'
 
 export async function GET(request: Request) {
   // Apply per-IP rate limiter (prefix rl:search, 30 req / 60 s)
@@ -48,7 +50,8 @@ export async function GET(request: Request) {
                 base_price,
                 categories:category_id (id, name, slug, sort_order),
                 product_categories (categories (id, name, slug, sort_order)),
-                product_images (url, sort_order)
+                product_images (url, sort_order),
+                product_variants (stock_qty, active)
               `
             : `
                 id,
@@ -56,7 +59,8 @@ export async function GET(request: Request) {
                 slug,
                 base_price,
                 categories:category_id (id, name, slug, sort_order),
-                product_images (url, sort_order)
+                product_images (url, sort_order),
+                product_variants (stock_qty, active)
               `
         )
         .eq('active', true)
@@ -64,7 +68,11 @@ export async function GET(request: Request) {
         .order('created_at', { ascending: false })
         .limit(6)
 
-    let { data, error } = await runSearch(true)
+    const [initialSearchRes, lowStockThreshold] = await Promise.all([
+      runSearch(true),
+      getLowStockThreshold(),
+    ])
+    let { data, error } = initialSearchRes
 
     if (isMissingProductCategoriesError(error)) {
       const fallbackRes = await runSearch(false)
@@ -85,6 +93,7 @@ export async function GET(request: Request) {
       categories: CategorySummary | null
       product_categories?: JoinedProductCategoryRow[] | null
       product_images: Array<{ url: string; sort_order: number }> | null
+      product_variants?: Array<{ stock_qty: number | null; active?: boolean | null }> | null
     }
 
     const items = (data || []) as unknown as RawSearchResult[]
@@ -95,6 +104,7 @@ export async function GET(request: Request) {
         categories: item.categories,
         product_categories: item.product_categories,
       })
+      const stockSummary = getStorefrontStockSummary(item.product_variants ?? [], lowStockThreshold)
 
       return {
         id: item.id,
@@ -104,6 +114,9 @@ export async function GET(request: Request) {
         categoryName:
           formatCategoryNames(assignedCategories, item.categories?.name || '') || null,
         imageUrl: images[0]?.url || null,
+        stockQty: stockSummary.totalStock,
+        isLowStock: stockSummary.isLowStock,
+        isSoldOut: stockSummary.isSoldOut,
       }
     })
 

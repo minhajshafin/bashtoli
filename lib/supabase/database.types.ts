@@ -510,6 +510,24 @@ export type Database = {
         }
         Relationships: []
       }
+      store_settings: {
+        Row: {
+          id: number
+          low_stock_threshold: number
+          updated_at: string
+        }
+        Insert: {
+          id?: number
+          low_stock_threshold?: number
+          updated_at?: string | null
+        }
+        Update: {
+          id?: number
+          low_stock_threshold?: number
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       wishlist: {
         Row: {
           id: string
