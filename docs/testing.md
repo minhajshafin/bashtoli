@@ -27,7 +27,7 @@ npm run test:coverage
 
 ## E2E Testing (Playwright)
 
-Bashtoli features a 22-test Playwright regression suite across 11 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
+Bashtoli features a 23-test Playwright regression suite across 12 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
