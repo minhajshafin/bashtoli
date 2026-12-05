@@ -78,8 +78,11 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
       timeout: 15000,
     })
 
-    await page.getByLabel(/Product Name/i).fill(prod1Name)
-    await page.getByLabel(/URL Slug/i).fill(prod1Slug)
+    await expect(async () => {
+      await page.getByLabel(/Product Name/i).fill(prod1Name)
+      await expect(page.getByLabel(/URL Slug/i)).toHaveValue(prod1Slug)
+    }).toPass({ timeout: 10000 })
+    await expect(page.getByLabel(/Product Name/i)).toHaveValue(prod1Name)
     await page.getByLabel(/Base Price/i).fill('320')
     await page.getByLabel('Initial Stock').fill('12')
     await page.locator('label[for="product-active"]').click()
@@ -87,6 +90,7 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
     await page.getByRole('checkbox', { name: catAName }).check()
     await page.getByRole('checkbox', { name: catBName }).check()
 
+    await expect(page.getByLabel(/Product Name/i)).toHaveValue(prod1Name)
     await page.locator('#product-form-submit').click()
     await expect(page).toHaveURL(/\/admin\/products\/[0-9a-f-]+/, { timeout: 15000 })
 
