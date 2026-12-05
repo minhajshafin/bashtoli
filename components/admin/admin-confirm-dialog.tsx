@@ -108,7 +108,7 @@ export function AdminConfirmDialogProvider({
         ref={dialogRef}
         aria-labelledby="admin-confirm-title"
         aria-describedby={options.description ? 'admin-confirm-desc' : undefined}
-        className="admin-dialog w-full max-w-md"
+        className="admin-theme admin-dialog"
         onCancel={(e) => {
           e.preventDefault()
           handleCancel()

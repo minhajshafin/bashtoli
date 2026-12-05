@@ -35,11 +35,11 @@ export default async function AdminLayout({
 }) {
   await connection()
   return (
-    <ToastProvider variant="admin">
-      <AdminConfirmDialogProvider>
-        <div
-          className={`admin-theme ${jetbrainsMono.variable} relative flex h-dvh overflow-hidden bg-adm-bg text-adm-fg font-sans antialiased`}
-        >
+    <div
+      className={`admin-theme ${jetbrainsMono.variable} relative flex h-dvh overflow-hidden bg-adm-bg text-adm-fg font-sans antialiased`}
+    >
+      <ToastProvider variant="admin">
+        <AdminConfirmDialogProvider>
           {/* Skip link for keyboard navigation */}
           <a
             href="#admin-main-content"
@@ -63,8 +63,8 @@ export default async function AdminLayout({
               </div>
             </main>
           </div>
-        </div>
-      </AdminConfirmDialogProvider>
-    </ToastProvider>
+        </AdminConfirmDialogProvider>
+      </ToastProvider>
+    </div>
   )
 }

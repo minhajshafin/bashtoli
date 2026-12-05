@@ -27,7 +27,7 @@ npm run test:coverage
 
 ## E2E Testing (Playwright)
 
-Bashtoli features a 23-test Playwright regression suite across 12 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
+Bashtoli features a 24-test Playwright regression suite across 12 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
@@ -52,7 +52,7 @@ Bashtoli features a 23-test Playwright regression suite across 12 spec files val
 | `tests/e2e/guest-order-claim.spec.ts` | **Guest Order Claiming & Account Sync** | Places a guest order with matching phone/email, logs into customer account, detects `ClaimOrdersPrompt` banner, and atomically claims orders via `claim_guest_orders` RPC. |
 | `tests/e2e/account-wishlist.spec.ts` | **Wishlist Persistence & Sync** | **Guest:** Optimistic heart button toggle on product cards backed by `localStorage`.<br>**Customer:** Real-time database synchronization to Supabase and listing verification on `/account/wishlist`. |
 | `tests/e2e/admin-storefront.spec.ts` | **Storefront CMS & Customization** | Admin customization of Hero Slide badge text in `/admin/storefront` and verification that updates reflect live on the homepage (`/`). |
-| `tests/e2e/admin-scroll-containment.spec.ts` | **Admin Shell Scroll Containment & Theme** | Verifies zero root document overflow across `/admin/*` viewports (`1440x800`, `1440x350`, `360x640`), isolated `#admin-main-content` scrolling, and admin/storefront canvas background separation. |
+| `tests/e2e/admin-scroll-containment.spec.ts` | **Admin Shell Scroll Containment & Theme** | Verifies zero root document overflow across `/admin/*` viewports (`1440x800`, `1440x350`, `360x640`), isolated `#admin-main-content` scrolling, admin/storefront canvas separation, and compact opaque confirm dialog theming in light & dark mode. |
 | `tests/e2e/cart-drawer-keyboard.spec.ts` | **Cart Drawer Accessibility** | Opens drawer via keyboard, traps focus inside dialog, dismisses with `Escape`, and returns focus to trigger button. |
 | `tests/e2e/suggestions.spec.ts` | **Customer Suggestions & Bot Defense** | **Valid:** Submits suggestion form and displays confirmation.<br>**Honeypot:** Hidden anti-spam trap triggers silent acknowledgment without sending email. |
 

@@ -70,6 +70,7 @@ describe('Admin Sidebar & Mobile Native Drawer', () => {
       const { container } = render(<Sidebar />)
       const dialog = container.querySelector('dialog')
       expect(dialog).not.toBeNull()
+      expect(dialog).toHaveClass('admin-theme', 'admin-drawer-dialog')
       expect(container.querySelector('aside')).toBeNull()
       expect(container.querySelectorAll('#admin-nav-orders')).toHaveLength(1)
 
