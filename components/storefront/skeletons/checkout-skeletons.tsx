@@ -90,10 +90,6 @@ export function CheckoutPageSkeleton() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-6 pb-5 border-b border-forest-900/10 gap-4">
           <div className="space-y-2">
             <div className="h-3.5 w-36 rounded-md skeleton-shimmer" />
-            <div className="flex items-center gap-2">
-              <span className="h-px w-5 bg-gold-700/40" />
-              <div className="h-3 w-40 rounded-md skeleton-shimmer opacity-70" />
-            </div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <div className="h-8 sm:h-9 w-64 sm:w-80 rounded-xl skeleton-shimmer" />
               <div className="h-6 w-32 rounded-full skeleton-shimmer opacity-80" />

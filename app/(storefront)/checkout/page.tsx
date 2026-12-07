@@ -82,12 +82,6 @@ export default async function CheckoutPage() {
               </svg>
               <span>Return to Shopping Bag</span>
             </Link>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="h-px w-5 bg-gold-700/60" />
-              <span className="text-[10px] sm:text-[11px] font-sans font-semibold uppercase tracking-[0.2em] text-forest-700">
-                Dispatch &amp; Delivery · Dhaka Shop
-              </span>
-            </div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-medium text-forest-950 tracking-tight font-display leading-tight">
                 Checkout · Delivery Details

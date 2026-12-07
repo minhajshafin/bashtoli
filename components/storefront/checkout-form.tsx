@@ -100,6 +100,7 @@ export function CheckoutForm({
 
   const grandTotal = subtotal + deliveryFee
   const totalItemCount = cart.reduce((acc, item) => acc + item.qty, 0)
+  const isSubmitDisabled = isSubmitting || !isLoaded || cart.length === 0 || hasUnavailable
 
   const handleFulfillmentChange = useCallback((
     fulfillment: 'delivery' | 'pickup',
@@ -666,11 +667,11 @@ export function CheckoutForm({
           <div className="pt-2 hidden lg:block">
             <button
               type="submit"
-              disabled={isSubmitting || !isLoaded || cart.length === 0 || hasUnavailable}
-              className={`btn-accent rounded-md w-full flex min-h-[48px] items-center justify-center text-xs font-sans font-bold uppercase tracking-[0.14em] cursor-pointer touch-manipulation active:scale-[0.98] shadow-elevation-1 transition-transform duration-fast ${
-                isSubmitting || !isLoaded || cart.length === 0 || hasUnavailable
+              disabled={isSubmitDisabled}
+              className={`btn-accent rounded-md w-full flex min-h-[48px] items-center justify-center px-4 py-2 text-center text-xs font-sans font-bold uppercase tracking-[0.14em] leading-snug touch-manipulation shadow-elevation-1 transition-transform duration-fast ${
+                isSubmitDisabled
                   ? 'opacity-60 cursor-not-allowed'
-                  : ''
+                  : 'cursor-pointer active:scale-[0.98]'
               }`}
             >
               {isSubmitting ? (
@@ -679,7 +680,7 @@ export function CheckoutForm({
                   <span>Placing Order...</span>
                 </span>
               ) : (
-                'Place Order · Cash on Delivery &rarr;'
+                <span>Place Order · Cash on Delivery &rarr;</span>
               )}
             </button>
           </div>
@@ -716,11 +717,11 @@ export function CheckoutForm({
               }
             }
           }}
-          disabled={isSubmitting || !isLoaded || cart.length === 0 || hasUnavailable}
-          className={`btn-accent rounded-md flex min-h-[48px] items-center justify-center px-6 text-xs font-sans font-bold uppercase tracking-[0.14em] cursor-pointer touch-manipulation active:scale-[0.98] shadow-elevation-1 transition-transform duration-fast ${
-            isSubmitting || !isLoaded || cart.length === 0 || hasUnavailable
+          disabled={isSubmitDisabled}
+          className={`btn-accent rounded-md flex min-h-[48px] items-center justify-center px-6 text-xs font-sans font-bold uppercase tracking-[0.14em] touch-manipulation shadow-elevation-1 transition-transform duration-fast ${
+            isSubmitDisabled
               ? 'opacity-60 cursor-not-allowed'
-              : ''
+              : 'cursor-pointer active:scale-[0.98]'
           }`}
         >
           {isSubmitting ? (
@@ -729,7 +730,7 @@ export function CheckoutForm({
               <span>Placing...</span>
             </span>
           ) : (
-            'Place Order &rarr;'
+            <span>Place Order &rarr;</span>
           )}
         </button>
       </div>
