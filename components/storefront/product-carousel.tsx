@@ -130,7 +130,7 @@ export function ProductCarousel({
           {products.map((p) => (
             <div
               key={p.id}
-              className="carousel-card-item shrink-0 w-[140px] sm:w-[180px] md:w-[195px] lg:w-[205px] snap-start"
+              className="carousel-card-item shrink-0 w-35 sm:w-45 md:w-48.75 lg:w-51.25 snap-start"
             >
               <ProductCard product={p} lowStockThreshold={lowStockThreshold} />
             </div>
