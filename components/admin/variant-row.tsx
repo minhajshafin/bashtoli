@@ -16,6 +16,7 @@ interface VariantRowProps {
   variant: VariantRowData
   state: VariantChange
   optionKeys: string[]
+  showPrice: boolean
   isDirty: boolean
   onChange: (
     variantId: string,
@@ -28,6 +29,7 @@ export function VariantRow({
   variant,
   state,
   optionKeys,
+  showPrice,
   isDirty,
   onChange,
 }: VariantRowProps) {
@@ -52,51 +54,62 @@ export function VariantRow({
       }`}
     >
       {optionKeys.map((key) => (
-        <td key={key} className="px-4 py-3 font-semibold text-adm-fg whitespace-nowrap">
+        <td
+          key={key}
+          data-label={key}
+          className="px-3.5 py-2.5 font-semibold text-adm-fg whitespace-nowrap"
+        >
           {optionValues[key] || '-'}
         </td>
       ))}
 
-      <td className="px-4 py-3">
+      <td data-label="SKU" className="px-3.5 py-2.5">
         <input
           type="text"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           value={state.sku ?? ''}
           aria-label={`SKU for ${variantLabel}`}
           onKeyDown={preventEnterSubmit}
           onChange={(e) => onChange(variant.id, 'sku', e.target.value)}
           placeholder="e.g. TBL-BAMB-S"
-          className="w-36 min-h-[38px] rounded-lg border border-adm-input-border bg-adm-surface px-2.5 py-1.5 font-mono text-xs text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+          className="admin-touch-control w-40 sm:w-44 rounded-lg border border-adm-input-border bg-adm-surface px-2.5 py-1 font-mono text-xs text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
         />
       </td>
 
-      <td className="px-4 py-3">
-        <div className="relative w-32">
-          <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 text-adm-muted font-mono text-[10px] font-semibold pointer-events-none">
-            Tk
-          </span>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={state.price}
-            aria-label={`Price in BDT for ${variantLabel}`}
-            onKeyDown={preventEnterSubmit}
-            onChange={(e) => onChange(variant.id, 'price', e.target.value)}
-            className="w-full min-h-[38px] rounded-lg border border-adm-input-border bg-adm-surface pl-7 pr-2.5 py-1.5 font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
-          />
-        </div>
-      </td>
+      {showPrice && (
+        <td data-label="Price (BDT)" className="px-3.5 py-2.5">
+          <div className="relative w-32">
+            <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 text-adm-muted font-mono text-[10px] font-semibold pointer-events-none">
+              Tk
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={state.price}
+              aria-label={`Price in BDT for ${variantLabel}`}
+              onKeyDown={preventEnterSubmit}
+              onChange={(e) => onChange(variant.id, 'price', e.target.value)}
+              className="admin-touch-control w-full rounded-lg border border-adm-input-border bg-adm-surface pl-7 pr-2.5 py-1 font-mono text-xs font-semibold text-adm-fg focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+            />
+          </div>
+        </td>
+      )}
 
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-2">
+      <td data-label="Stock" className="px-3.5 py-2.5">
+        <div className="flex items-center gap-2 justify-end sm:justify-start">
           <input
             type="number"
+            inputMode="numeric"
             min="0"
             value={state.stock_qty}
             aria-label={`Stock quantity for ${variantLabel}`}
             onKeyDown={preventEnterSubmit}
             onChange={(e) => onChange(variant.id, 'stock_qty', e.target.value)}
-            className={`w-22 min-h-[38px] rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 ${
+            className={`admin-touch-control w-22 rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 ${
               isZeroStock
                 ? 'border-adm-danger-border bg-adm-danger-bg text-adm-danger focus-visible:outline-adm-danger'
                 : 'border-adm-input-border bg-adm-surface text-adm-fg focus-visible:outline-adm-accent'
@@ -110,8 +123,8 @@ export function VariantRow({
         </div>
       </td>
 
-      <td className="px-4 py-3 text-center">
-        <div className="flex items-center justify-center">
+      <td data-label="Status" className="px-3.5 py-2.5 text-center">
+        <div className="flex items-center justify-end sm:justify-center">
           <button
             type="button"
             role="switch"

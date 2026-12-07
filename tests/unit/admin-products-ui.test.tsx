@@ -8,12 +8,34 @@ const mockToggleProductFeatured = vi.fn()
 const mockDeleteProduct = vi.fn()
 const mockBulkUpdateProductStatus = vi.fn()
 const mockBulkDeleteProducts = vi.fn()
+const mockUpdateVariantsBulk = vi.fn()
+const mockSaveProductOptionsAndValues = vi.fn()
+const mockUpdateProductImageAlt = vi.fn()
+const mockSaveProductImageOrder = vi.fn()
+const mockDeleteProductImage = vi.fn()
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
     refresh: mockRouterRefresh,
   }),
+}))
+
+vi.mock('next/image', () => ({
+  default: (
+    props: React.ImgHTMLAttributes<HTMLImageElement> & {
+      fill?: boolean
+      unoptimized?: boolean
+    }
+  ) => {
+    const imgProps = { ...props }
+    delete imgProps.fill
+    delete imgProps.unoptimized
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img alt={imgProps.alt ?? ''} src={typeof imgProps.src === 'string' ? imgProps.src : ''} {...imgProps} />
+    )
+  },
 }))
 
 vi.mock('next/link', () => ({
@@ -45,11 +67,30 @@ vi.mock('@/lib/actions/product-bulk', () => ({
   bulkDeleteProducts: (...args: unknown[]) => mockBulkDeleteProducts(...args),
 }))
 
+vi.mock('@/lib/actions/variants-bulk', () => ({
+  updateVariantsBulk: (...args: unknown[]) => mockUpdateVariantsBulk(...args),
+}))
+
+vi.mock('@/lib/actions/variants', () => ({
+  saveProductOptionsAndValues: (...args: unknown[]) =>
+    mockSaveProductOptionsAndValues(...args),
+}))
+
+vi.mock('@/lib/actions/product-images', () => ({
+  addProductImage: vi.fn(),
+  updateProductImageAlt: (...args: unknown[]) => mockUpdateProductImageAlt(...args),
+  saveProductImageOrder: (...args: unknown[]) => mockSaveProductImageOrder(...args),
+  deleteProductImage: (...args: unknown[]) => mockDeleteProductImage(...args),
+}))
+
 import { ToastProvider } from '@/components/ui/toast'
 import { AdminConfirmDialogProvider } from '@/components/admin/admin-confirm-dialog'
 import { DeleteProductButton } from '@/components/admin/product-row-controls'
 import { ProductList, type ProductWithCategory } from '@/components/admin/product-list'
 import { ProductSidebarCards } from '@/components/admin/product-sidebar-cards'
+import { ProductStudioHeader } from '@/components/admin/product-studio-header'
+import { VariantTable } from '@/components/admin/variant-table'
+import { ImageGalleryAdmin } from '@/components/admin/image-gallery-admin'
 
 function renderWithProviders(ui: React.ReactNode) {
   return render(
@@ -242,6 +283,136 @@ describe('Admin Products Multi-Category & Bulk Selection UI', () => {
           productIds: [SAMPLE_PRODUCTS[0].id, SAMPLE_PRODUCTS[1].id],
         },
       })
+    })
+  })
+
+  it('ProductStudioHeader shows live title, Preview link instead of View Store, and unified Save button', () => {
+    renderWithProviders(
+      <ProductStudioHeader
+        mode="edit"
+        product={SAMPLE_PRODUCTS[0]}
+        formData={{
+          name: 'Updated Ruled Pad',
+          slug: 'active-multi-journal',
+          description: '',
+          category_ids: [],
+          base_price: '450',
+          active: true,
+          featured: true,
+          initial_stock_qty: '0',
+        }}
+        isDirty={true}
+        isPending={false}
+        isSaving={false}
+        submitLabel="Save Changes"
+        onCancelCreate={vi.fn()}
+        onDiscard={vi.fn()}
+        onUnifiedSave={vi.fn()}
+      />
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Updated Ruled Pad', level: 1 })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Preview product on storefront' })
+    ).toHaveAttribute('href', '/products/active-multi-journal')
+    expect(screen.queryByText('View Store')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument()
+  })
+
+  it('VariantTable hides redundant price & bulk toggles for single-SKU products and toggles inline Options drawer', () => {
+    const singleVariant = {
+      id: 'var-single',
+      product_id: SAMPLE_PRODUCTS[0].id,
+      sku: 'PAD-001',
+      price: 70,
+      stock_qty: 12,
+      active: true,
+      option_values: {},
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+
+    const { rerender } = renderWithProviders(
+      <VariantTable
+        productId={SAMPLE_PRODUCTS[0].id}
+        variants={[singleVariant]}
+        initialOptions={[]}
+      />
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Variants & Options' })
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Price (BDT)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Publish All' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save Variant Changes' })).not.toBeInTheDocument()
+
+    const addOptsBtn = screen.getByRole('button', { name: 'Add Options' })
+    expect(addOptsBtn).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(addOptsBtn)
+    expect(addOptsBtn).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Save & Generate Variants' })).toBeInTheDocument()
+
+    const multiVariants = [
+      { ...singleVariant, id: 'v1', sku: 'PAD-S', option_values: { Size: 'S' } },
+      { ...singleVariant, id: 'v2', sku: 'PAD-M', price: 90, option_values: { Size: 'M' } },
+    ]
+    rerender(
+      <ToastProvider variant="admin">
+        <AdminConfirmDialogProvider>
+          <VariantTable
+            productId={SAMPLE_PRODUCTS[0].id}
+            variants={multiVariants}
+            initialOptions={[{ name: 'Size', values: ['S', 'M'] }]}
+          />
+        </AdminConfirmDialogProvider>
+      </ToastProvider>
+    )
+
+    expect(screen.getByText('Price (BDT)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publish All' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Draft All' })).toBeInTheDocument()
+  })
+
+  it('ImageGalleryAdmin selects thumbnails and updates selected image alt text via single inspector bar', async () => {
+    mockUpdateProductImageAlt.mockResolvedValueOnce({ error: null })
+    const images = [
+      {
+        id: 'img-1',
+        product_id: SAMPLE_PRODUCTS[0].id,
+        url: 'https://example.com/1.jpg',
+        alt_text: 'Front view',
+        sort_order: 0,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'img-2',
+        product_id: SAMPLE_PRODUCTS[0].id,
+        url: 'https://example.com/2.jpg',
+        alt_text: 'Side view',
+        sort_order: 1,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ]
+
+    renderWithProviders(
+      <ImageGalleryAdmin productId={SAMPLE_PRODUCTS[0].id} images={images} />
+    )
+
+    expect(screen.getByLabelText('Alt text for image 1')).toHaveValue('Front view')
+    fireEvent.click(screen.getByRole('button', { name: 'Select image 2' }))
+    const alt2 = screen.getByLabelText('Alt text for image 2')
+    expect(alt2).toHaveValue('Side view')
+
+    fireEvent.change(alt2, { target: { value: 'Back margin detail' } })
+    fireEvent.blur(alt2)
+    await waitFor(() => {
+      expect(mockUpdateProductImageAlt).toHaveBeenCalledWith(
+        'img-2',
+        'Back margin detail'
+      )
     })
   })
 })

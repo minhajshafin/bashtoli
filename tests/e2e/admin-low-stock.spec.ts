@@ -188,12 +188,13 @@ test.describe('Admin Low Stock Alert System', () => {
       await expect(page).toHaveURL(new RegExp(`/admin/products/${prodA.id}$`))
 
       const stockInput = page.getByLabel('Stock quantity for M')
-      const saveVariantBtn = page.getByRole('button', { name: 'Save Variant Changes' })
+      const saveBtn = page.locator('#product-form-submit')
       await expect(async () => {
         await stockInput.fill('20')
-        await expect(saveVariantBtn).toBeEnabled()
+        await expect(saveBtn).toBeVisible()
+        await expect(saveBtn).toBeEnabled()
       }).toPass({ timeout: 10000 })
-      await saveVariantBtn.click()
+      await saveBtn.click()
       await expect(page.getByRole('status')).toContainText('Variants updated.', { timeout: 15000 })
 
       await page

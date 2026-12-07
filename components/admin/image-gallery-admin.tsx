@@ -3,30 +3,39 @@
 import { useState, useTransition } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { Trash2, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Trash2, Loader2 } from 'lucide-react'
 import {
   deleteProductImage,
   updateProductImageAlt,
   saveProductImageOrder,
 } from '@/lib/actions/product-images'
 import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
+import { ImageUploader } from '@/components/admin/image-uploader'
 import type { Database } from '@/lib/supabase/database.types'
 
 type ImageRow = Database['public']['Tables']['product_images']['Row']
 
 export function ImageGalleryAdmin({
+  productId,
   images,
 }: {
+  productId: string
   images: ImageRow[]
 }) {
   const router = useRouter()
   const confirm = useAdminConfirm()
   const [isPending, startTransition] = useTransition()
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   const sortedImages = [...images].sort((a, b) => a.sort_order - b.sort_order)
+  const selectedIndex = Math.max(
+    0,
+    sortedImages.findIndex((img) => img.id === selectedId)
+  )
+  const selectedImage = sortedImages[selectedIndex] ?? null
 
   async function handleDelete(imageId: string) {
     const ok = await confirm({
@@ -47,6 +56,7 @@ export function ImageGalleryAdmin({
         if (res.error) {
           setError(res.error)
         } else {
+          if (selectedId === imageId) setSelectedId(null)
           router.refresh()
         }
       } finally {
@@ -99,20 +109,12 @@ export function ImageGalleryAdmin({
     })
   }
 
-  if (images.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-adm-border py-8 text-center text-sm text-adm-muted bg-adm-surface-2/40 p-6">
-        No images uploaded yet.
-      </div>
-    )
-  }
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-4 py-3 text-sm font-medium text-adm-danger"
+          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-3 py-2 text-xs font-medium text-adm-danger"
         >
           {error}
         </div>
@@ -121,90 +123,143 @@ export function ImageGalleryAdmin({
       {successMsg && (
         <div
           role="status"
-          className="rounded-xl border border-adm-success-border bg-adm-success-bg px-4 py-3 text-sm font-medium text-adm-success"
+          className="rounded-xl border border-adm-success-border bg-adm-success-bg px-3 py-2 text-xs font-medium text-adm-success"
         >
           {successMsg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {sortedImages.map((img, index) => (
-          <div
-            key={img.id}
-            className="flex flex-col rounded-2xl border border-adm-border bg-adm-surface overflow-hidden shadow-subtle group"
-          >
-            <div className="relative aspect-square w-full bg-adm-surface-2 border-b border-adm-border flex items-center justify-center overflow-hidden">
-              <Image
-                src={img.url}
-                alt={img.alt_text ?? 'Product Image'}
-                fill
-                sizes="(max-width: 768px) 100vw, 33vw"
-                className="object-contain p-2"
-                unoptimized
-              />
+      {sortedImages.length === 0 ? (
+        <ImageUploader productId={productId} variant="banner" />
+      ) : (
+        <>
+          <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
+            {sortedImages.map((img, index) => {
+              const isSelected = selectedImage?.id === img.id
+              return (
+                <div
+                  key={img.id}
+                  className={`relative aspect-square rounded-xl border bg-adm-surface-2 overflow-hidden group transition-colors ${
+                    isSelected
+                      ? 'border-adm-accent ring-2 ring-adm-accent/30'
+                      : 'border-adm-border hover:border-adm-input-border'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(img.id)}
+                    aria-pressed={isSelected}
+                    aria-label={`Select image ${index + 1}${index === 0 ? ' (Primary)' : ''}`}
+                    className="relative h-full w-full cursor-pointer focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-[-2px]"
+                  >
+                    <Image
+                      src={img.url}
+                      alt={img.alt_text ?? 'Product Image'}
+                      fill
+                      sizes="(max-width: 640px) 33vw, 120px"
+                      className="object-contain p-1.5"
+                      unoptimized
+                    />
+                  </button>
 
-              <span className="absolute top-2.5 left-2.5 rounded-lg bg-adm-surface/90 border border-adm-border px-2 py-0.5 font-mono text-[11px] font-semibold text-adm-fg">
-                #{index + 1}
+                  <span
+                    className={`pointer-events-none absolute top-1.5 left-1.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                      index === 0
+                        ? 'bg-adm-accent-tint/95 border-adm-accent-border text-adm-accent-text'
+                        : 'bg-adm-surface/90 border-adm-border text-adm-fg'
+                    }`}
+                  >
+                    #{index + 1}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleDelete(img.id)}
+                    aria-label={`Delete image ${index + 1}`}
+                    title="Delete image"
+                    className="hidden sm:flex absolute top-1.5 right-1.5 h-7 w-7 items-center justify-center rounded-lg bg-adm-danger/90 text-adm-danger-fg hover:bg-adm-danger active:scale-95 transition-[transform,opacity,background-color] shadow-elevation-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {deletingId === img.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-adm-danger-fg" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              )
+            })}
+
+            <ImageUploader productId={productId} variant="tile" />
+          </div>
+
+          {selectedImage && (
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-xl border border-adm-border bg-adm-surface-2/50 p-2">
+              <span className="inline-flex items-center rounded-lg border border-adm-border bg-adm-surface px-2 py-1 font-mono text-[11px] font-semibold text-adm-fg shrink-0">
+                #{selectedIndex + 1}
+                {selectedIndex === 0 ? ' Primary' : ''}
               </span>
 
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => handleDelete(img.id)}
-                aria-label={`Delete image ${index + 1}`}
-                title="Delete image"
-                className="absolute top-2.5 right-2.5 flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-adm-danger text-adm-danger-fg hover:bg-adm-danger-hover active:scale-95 transition-[transform,opacity,background-color] shadow-elevation-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {deletingId === img.id ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-adm-danger-fg" aria-hidden="true" />
-                ) : (
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-            </div>
+              <label htmlFor={`alt-${selectedImage.id}`} className="sr-only">
+                Alt text for image {selectedIndex + 1}
+              </label>
+              <input
+                key={selectedImage.id}
+                id={`alt-${selectedImage.id}`}
+                type="text"
+                maxLength={150}
+                defaultValue={selectedImage.alt_text ?? ''}
+                placeholder="Alt text for selected photo..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    e.currentTarget.blur()
+                  }
+                }}
+                onBlur={(e) => handleAltSave(selectedImage.id, e.target.value)}
+                className="admin-touch-control flex-1 min-w-[160px] rounded-lg border border-adm-input-border bg-adm-surface px-2.5 py-1 text-xs text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+              />
 
-            <div className="flex-1 p-3.5 space-y-3 flex flex-col justify-between">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor={`alt-${img.id}`}
-                  className="block text-xs font-medium text-adm-muted"
-                >
-                  Alt Text
-                </label>
-                <input
-                  id={`alt-${img.id}`}
-                  type="text"
-                  maxLength={150}
-                  defaultValue={img.alt_text ?? ''}
-                  placeholder="Describe this photo"
-                  onBlur={(e) => handleAltSave(img.id, e.target.value)}
-                  className="w-full min-h-[38px] rounded-lg border border-adm-input-border bg-adm-surface px-2.5 py-1.5 text-xs text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-adm-border pt-2.5">
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                 <button
                   type="button"
-                  disabled={index === 0 || isPending}
-                  onClick={() => moveImage(index, 'left')}
-                  className="min-h-[34px] rounded-lg border border-adm-border bg-adm-surface px-2.5 py-1 text-xs font-medium text-adm-fg hover:bg-adm-surface-2 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  disabled={selectedIndex === 0 || isPending}
+                  onClick={() => moveImage(selectedIndex, 'left')}
+                  aria-label={`Move image ${selectedIndex + 1} left`}
+                  title="Move left"
+                  className="admin-touch-control inline-flex w-9 items-center justify-center rounded-lg border border-adm-border bg-adm-surface text-adm-fg hover:bg-adm-surface-2 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  ← Left
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
-                  disabled={index === sortedImages.length - 1 || isPending}
-                  onClick={() => moveImage(index, 'right')}
-                  className="min-h-[34px] rounded-lg border border-adm-border bg-adm-surface px-2.5 py-1 text-xs font-medium text-adm-fg hover:bg-adm-surface-2 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  disabled={selectedIndex === sortedImages.length - 1 || isPending}
+                  onClick={() => moveImage(selectedIndex, 'right')}
+                  aria-label={`Move image ${selectedIndex + 1} right`}
+                  title="Move right"
+                  className="admin-touch-control inline-flex w-9 items-center justify-center rounded-lg border border-adm-border bg-adm-surface text-adm-fg hover:bg-adm-surface-2 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  Right →
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => handleDelete(selectedImage.id)}
+                  aria-label={`Remove selected image ${selectedIndex + 1}`}
+                  title="Delete selected image"
+                  className="admin-touch-control inline-flex items-center gap-1 rounded-lg border border-adm-danger-border bg-adm-surface px-2.5 text-xs font-medium text-adm-danger hover:bg-adm-danger hover:text-adm-danger-fg disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Remove</span>
                 </button>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

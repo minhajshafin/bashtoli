@@ -14,9 +14,15 @@ type OptionInput = {
 export function OptionManager({
   productId,
   initialOptions,
+  embedded = false,
+  hasUnsavedVariantChanges = false,
+  onSaved,
 }: {
   productId: string
   initialOptions: { name: string; values: string[] }[]
+  embedded?: boolean
+  hasUnsavedVariantChanges?: boolean
+  onSaved?: () => void
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -78,21 +84,18 @@ export function OptionManager({
       setError(res.error)
     } else {
       setSuccess(true)
+      onSaved?.()
       router.refresh()
     }
     setIsPending(false)
   }
 
-  return (
-    <div className="rounded-2xl border border-adm-border bg-adm-surface p-6 shadow-subtle">
-      <div className="mb-4">
-        <h2 className="admin-section-title text-adm-fg">Options</h2>
-      </div>
-
+  const content = (
+    <div className="space-y-3">
       {error && (
         <div
           role="alert"
-          className="mb-4 rounded-xl border border-adm-danger-border bg-adm-danger-bg px-4 py-3 text-sm font-medium text-adm-danger"
+          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-3 py-2 text-xs font-medium text-adm-danger"
         >
           {error}
         </div>
@@ -101,19 +104,25 @@ export function OptionManager({
       {success && (
         <div
           role="status"
-          className="mb-4 rounded-xl border border-adm-success-border bg-adm-success-bg px-4 py-3 text-sm font-medium text-adm-success"
+          className="rounded-xl border border-adm-success-border bg-adm-success-bg px-3 py-2 text-xs font-medium text-adm-success"
         >
           Options saved and variants updated.
         </div>
       )}
 
-      <div className="space-y-4">
+      {hasUnsavedVariantChanges && (
+        <p className="text-[11px] text-adm-warning font-medium">
+          Note: Save pending SKU/price/stock changes first, or regenerating variants will refresh the table.
+        </p>
+      )}
+
+      <div className="space-y-2.5">
         {options.map((opt, index) => (
           <div
             key={index}
-            className="relative flex flex-col gap-3 rounded-xl border border-adm-border bg-adm-surface-2/60 p-4 sm:flex-row sm:items-end"
+            className="relative flex flex-col gap-2.5 rounded-xl border border-adm-border bg-adm-surface-2/60 p-3 sm:flex-row sm:items-end"
           >
-            <div className="flex-1 space-y-1.5">
+            <div className="flex-1 space-y-1">
               <label
                 htmlFor={`opt-name-${index}`}
                 className="block text-xs font-medium text-adm-fg-2"
@@ -135,11 +144,11 @@ export function OptionManager({
                   handleOptionChange(index, 'name', e.target.value)
                 }
                 placeholder="e.g. Size or Color"
-                className="block w-full min-h-[44px] rounded-xl border border-adm-input-border bg-adm-surface px-3.5 py-2 text-sm text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+                className="admin-touch-control block w-full rounded-xl border border-adm-input-border bg-adm-surface px-3 py-1.5 text-sm text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
               />
             </div>
 
-            <div className="flex-[2] space-y-1.5">
+            <div className="flex-[2] space-y-1">
               <label
                 htmlFor={`opt-values-${index}`}
                 className="block text-xs font-medium text-adm-fg-2"
@@ -161,14 +170,14 @@ export function OptionManager({
                   handleOptionChange(index, 'valuesString', e.target.value)
                 }
                 placeholder="e.g. S, M, L or Red, Blue"
-                className="block w-full min-h-[44px] rounded-xl border border-adm-input-border bg-adm-surface px-3.5 py-2 text-sm text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
+                className="admin-touch-control block w-full rounded-xl border border-adm-input-border bg-adm-surface px-3 py-1.5 text-sm text-adm-fg placeholder:text-adm-muted focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-1"
               />
             </div>
 
             <button
               type="button"
               onClick={() => removeOptionDimension(index)}
-              className="absolute top-2.5 right-2.5 sm:relative sm:top-auto sm:right-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-adm-border bg-adm-surface text-adm-muted hover:bg-adm-danger-bg hover:text-adm-danger hover:border-adm-danger-border transition-colors cursor-pointer shrink-0"
+              className="admin-touch-control absolute top-2 right-2 sm:relative sm:top-auto sm:right-auto inline-flex w-9 items-center justify-center rounded-xl border border-adm-border bg-adm-surface text-adm-muted hover:bg-adm-danger-bg hover:text-adm-danger hover:border-adm-danger-border transition-colors cursor-pointer shrink-0"
               aria-label={`Remove option ${opt.name || index + 1}`}
               title="Remove option"
             >
@@ -178,17 +187,17 @@ export function OptionManager({
         ))}
 
         {options.length === 0 && (
-          <div className="rounded-xl border border-dashed border-adm-border py-6 text-center text-sm text-adm-muted">
-            No options configured.
-          </div>
+          <p className="text-xs text-adm-muted py-1">
+            Add up to 3 dimensions (e.g., Size, Color) to generate SKU combinations.
+          </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button
             type="button"
             onClick={addOptionDimension}
             disabled={options.length >= 3}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-4 py-2 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors cursor-pointer"
+            className="admin-touch-control inline-flex items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-3.5 py-1.5 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Add Option</span>
@@ -198,12 +207,27 @@ export function OptionManager({
             type="button"
             onClick={handleSave}
             disabled={isPending}
-            className="min-h-[42px] rounded-xl bg-adm-accent px-5 py-2 text-xs font-semibold text-adm-accent-fg hover:bg-adm-accent-hover disabled:opacity-50 transition-colors cursor-pointer"
+            className="admin-touch-control rounded-xl bg-adm-accent px-4 py-1.5 text-xs font-semibold text-adm-accent-fg hover:bg-adm-accent-hover disabled:opacity-50 transition-colors cursor-pointer"
           >
             {isPending ? 'Saving...' : 'Save & Generate Variants'}
           </button>
         </div>
       </div>
+    </div>
+  )
+
+  if (embedded) {
+    return (
+      <div className="rounded-xl border border-adm-border bg-adm-surface-2/35 p-3.5">
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <div className="rounded-2xl border border-adm-border bg-adm-surface p-4 sm:p-5 shadow-subtle space-y-3">
+      <h2 className="admin-section-title text-adm-fg">Options</h2>
+      {content}
     </div>
   )
 }

@@ -56,9 +56,9 @@ export default async function AdminLayout({
             <main
               id="admin-main-content"
               tabIndex={-1}
-              className="relative flex-1 overflow-y-auto overscroll-y-contain outline-none"
+              className="relative flex-1 overflow-y-auto overscroll-y-contain scroll-pt-20 outline-none"
             >
-              <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+              <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
                 {children}
               </div>
             </main>

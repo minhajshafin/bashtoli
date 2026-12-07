@@ -1113,6 +1113,23 @@ dialog.admin-drawer-dialog {
   text-wrap: balance;
 }
 
+.admin-auto-textarea {
+  field-sizing: content;
+  min-block-size: 4.75rem;
+  max-block-size: 14rem;
+  resize: vertical;
+}
+
+.admin-touch-control {
+  min-block-size: 38px;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .admin-touch-control {
+    min-block-size: 44px;
+  }
+}
+
 .admin-metric-value {
   font-family: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, sans-serif;
   font-variant-numeric: tabular-nums;

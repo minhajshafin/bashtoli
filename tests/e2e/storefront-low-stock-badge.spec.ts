@@ -122,14 +122,15 @@ test.describe('Storefront Low Stock Badge', () => {
       await loginViaUI(page, admin.email, admin.password)
       await page.goto(`/admin/products/${lowProd.id}`)
       const stockInput = page.getByLabel('Stock quantity for A5')
-      const saveVariantBtn = page.getByRole('button', { name: 'Save Variant Changes' })
+      const saveBtn = page.locator('#product-form-submit')
 
       // Populate featured cache cleanly at stock=4, warm `/` in a storefront tab, and move forward to `/products`
       await expect(async () => {
         await stockInput.fill('4')
-        await expect(saveVariantBtn).toBeEnabled()
+        await expect(saveBtn).toBeVisible()
+        await expect(saveBtn).toBeEnabled()
       }).toPass({ timeout: 10000 })
-      await saveVariantBtn.click()
+      await saveBtn.click()
       await expect(page.getByRole('status')).toContainText('Variants updated.', { timeout: 15000 })
 
       const storeTab = await context.newPage()
@@ -147,9 +148,10 @@ test.describe('Storefront Low Stock Badge', () => {
         // Restock to 12 units -> clears badge on `/` (including browser Back restore), PDP, and `/products`
         await expect(async () => {
           await stockInput.fill('12')
-          await expect(saveVariantBtn).toBeEnabled()
+          await expect(saveBtn).toBeVisible()
+          await expect(saveBtn).toBeEnabled()
         }).toPass({ timeout: 10000 })
-        await saveVariantBtn.click()
+        await saveBtn.click()
         await expect(page.getByRole('status')).toContainText('Variants updated.', { timeout: 15000 })
 
         await storeTab.goBack()

@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Trash2 } from 'lucide-react'
 import {
   createProduct,
   updateProduct,
@@ -40,12 +40,14 @@ export function ProductForm({
   categories,
   selectedCategoryIds,
   children,
+  bottomSection,
 }: {
   mode: 'create' | 'edit'
   product?: ProductRow
   categories: CategoryRow[]
   selectedCategoryIds?: string[]
   children?: React.ReactNode
+  bottomSection?: React.ReactNode
 }) {
   const router = useRouter()
   const { toast } = useToast()
@@ -117,6 +119,19 @@ export function ProductForm({
         formData.base_price !== baselineValues.base_price ||
         formData.active !== baselineValues.active ||
         formData.featured !== baselineValues.featured
+
+  const serverBaselineSignature =
+    mode === 'edit' && product
+      ? `${product.id}|${product.name}|${product.slug}|${product.description ?? ''}|${product.base_price}|${product.active}|${product.featured}|${resolvedInitialCategoryIds.join(',')}`
+      : ''
+  const [prevServerSignature, setPrevServerSignature] = useState(serverBaselineSignature)
+  if (mode === 'edit' && prevServerSignature !== serverBaselineSignature) {
+    setPrevServerSignature(serverBaselineSignature)
+    setBaselineValues(initialValues)
+    if (!isProductDirty) {
+      setFormData(initialValues)
+    }
+  }
 
   const isDirty = mode === 'create' ? isProductDirty : isProductDirty || hasVariantChanges
 
@@ -315,7 +330,7 @@ export function ProductForm({
         ref={formRef}
         action={mode === 'create' ? formAction : undefined}
         onSubmit={mode === 'edit' ? handleUnifiedSave : handleSubmit}
-        className="space-y-8"
+        className="space-y-4 sm:space-y-5"
       >
         {mode === 'edit' && product && (
           <input type="hidden" name="id" value={product.id} />
@@ -334,12 +349,12 @@ export function ProductForm({
           onUnifiedSave={() => handleUnifiedSave()}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start max-w-7xl mx-auto">
-          <div className="lg:col-span-2 space-y-8 min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 items-start max-w-7xl mx-auto">
+          <div className="lg:col-span-2 space-y-4 sm:space-y-5 min-w-0">
             {activeError && (
               <div
                 role="alert"
-                className="flex items-start gap-3 rounded-2xl border border-adm-danger-border bg-adm-danger-bg p-4 text-sm text-adm-danger shadow-subtle"
+                className="flex items-start gap-3 rounded-2xl border border-adm-danger-border bg-adm-danger-bg p-3.5 text-sm text-adm-danger shadow-subtle"
               >
                 <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="space-y-1">
@@ -366,9 +381,11 @@ export function ProductForm({
               onDescriptionChange={(val) => handleFieldChange('description', val)}
             />
 
-            <div key={resetSignal} className="space-y-8">
-              {children}
-            </div>
+            {children && (
+              <div key={`left-${resetSignal}`} className="space-y-4 sm:space-y-5">
+                {children}
+              </div>
+            )}
           </div>
 
           <ProductSidebarCards
@@ -381,7 +398,33 @@ export function ProductForm({
             onFieldChange={handleFieldChange}
             onDeleteProduct={handleDeleteProduct}
           />
+
+          {bottomSection && (
+            <div key={`bottom-${resetSignal}`} className="lg:col-span-3 min-w-0">
+              {bottomSection}
+            </div>
+          )}
         </div>
+
+        {mode === 'edit' && product && (
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-adm-danger-border/60 bg-adm-danger-bg/30 px-4 py-3">
+            <p className="text-xs text-adm-fg-2">
+              <span className="font-semibold text-adm-danger">Delete product:</span>{' '}
+              {isActiveInDb
+                ? 'Active products must be switched to Draft before permanent removal.'
+                : 'Permanently remove this draft product from the catalog.'}
+            </p>
+            <button
+              type="button"
+              onClick={handleDeleteProduct}
+              disabled={isDeleting}
+              className="admin-touch-control inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-adm-danger-border bg-adm-surface text-xs font-semibold text-adm-danger hover:bg-adm-danger hover:text-adm-danger-fg transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {isDeleting ? 'Deleting...' : 'Delete Product'}
+            </button>
+          </div>
+        )}
       </form>
     </ProductStudioContext.Provider>
   )

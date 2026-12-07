@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useTransition, useEffect, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, useCallback } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
 import { updateVariantsBulk } from '@/lib/actions/variants-bulk'
 import { useProductStudio } from '@/components/admin/product-studio-context'
+import { OptionManager } from '@/components/admin/option-manager'
 import { VariantRow, type VariantChange } from '@/components/admin/variant-row'
 import type { Database } from '@/lib/supabase/database.types'
 
@@ -14,16 +15,17 @@ export type { VariantChange }
 export function VariantTable({
   productId,
   variants,
+  initialOptions = [],
 }: {
   productId: string
   variants: VariantRowData[]
+  initialOptions?: { name: string; values: string[] }[]
 }) {
-  const router = useRouter()
   const studio = useProductStudio()
-  const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [changes, setChanges] = useState<Record<string, VariantChange>>({})
+  const [showOptions, setShowOptions] = useState(false)
 
   useEffect(() => {
     studio?.setHasVariantChanges(Object.keys(changes).length > 0)
@@ -42,9 +44,8 @@ export function VariantTable({
     }
     setSuccess(true)
     setChanges({})
-    router.refresh()
     return true
-  }, [changes, productId, router])
+  }, [changes, productId])
 
   useEffect(() => {
     if (studio?.registerVariantSaveHandler) {
@@ -62,6 +63,8 @@ export function VariantTable({
       })
     }
   })
+
+  const showPriceColumn = variants.length > 1 || optionKeys.length > 0
 
   function getVariantState(variant: VariantRowData): VariantChange {
     if (changes[variant.id]) {
@@ -103,12 +106,6 @@ export function VariantTable({
     })
   }
 
-  function handleSave() {
-    startTransition(async () => {
-      await executeSave()
-    })
-  }
-
   function handleBulkToggle(active: boolean) {
     setSuccess(false)
     setChanges((prev) => {
@@ -130,35 +127,93 @@ export function VariantTable({
     })
   }
 
-  const hasChanges = Object.keys(changes).length > 0
+  const changedCount = Object.keys(changes).length
 
   return (
-    <div className="rounded-2xl border border-adm-border bg-adm-surface p-6 shadow-subtle">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="admin-section-title text-adm-fg">Variants</h2>
+    <div className="rounded-2xl border border-adm-border bg-adm-surface p-4 sm:p-5 shadow-subtle space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="admin-section-title text-adm-fg">Variants &amp; Options</h2>
+          <span className="inline-flex items-center rounded-full bg-adm-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-adm-muted border border-adm-border tabular-nums">
+            {variants.length} {variants.length === 1 ? 'SKU' : 'SKUs'}
+          </span>
+          {changedCount > 0 && (
+            <span className="inline-flex items-center rounded-full bg-adm-accent-tint px-2 py-0.5 text-[11px] font-semibold text-adm-accent-text border border-adm-accent-border">
+              {changedCount} unsaved
+            </span>
+          )}
+        </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!showOptions && initialOptions.length > 0 && (
+            <div className="hidden md:flex flex-wrap items-center gap-1.5 mr-1">
+              {initialOptions.map((opt) => (
+                <span
+                  key={opt.name}
+                  className="inline-flex items-center rounded-lg bg-adm-surface-2 px-2 py-1 text-[11px] font-medium text-adm-fg-2 border border-adm-border"
+                >
+                  {opt.name}: {opt.values.join(', ')}
+                </span>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => handleBulkToggle(true)}
-            className="min-h-[36px] rounded-xl border border-adm-border bg-adm-surface px-3.5 py-1.5 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 transition-colors cursor-pointer"
+            aria-expanded={showOptions}
+            aria-controls="product-options-drawer"
+            onClick={() => setShowOptions((prev) => !prev)}
+            className={`admin-touch-control inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              showOptions
+                ? 'border-adm-accent-border bg-adm-accent-tint text-adm-accent-text'
+                : 'border-adm-border bg-adm-surface text-adm-fg hover:bg-adm-surface-2'
+            }`}
           >
-            Publish All
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            {showOptions
+              ? 'Hide Options'
+              : initialOptions.length > 0
+                ? 'Edit Options'
+                : 'Add Options'}
           </button>
-          <button
-            type="button"
-            onClick={() => handleBulkToggle(false)}
-            className="min-h-[36px] rounded-xl border border-adm-border bg-adm-surface px-3.5 py-1.5 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 transition-colors cursor-pointer"
-          >
-            Draft All
-          </button>
+
+          {variants.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleBulkToggle(true)}
+                className="admin-touch-control rounded-xl border border-adm-border bg-adm-surface px-3 py-1.5 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 transition-colors cursor-pointer"
+              >
+                Publish All
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBulkToggle(false)}
+                className="admin-touch-control rounded-xl border border-adm-border bg-adm-surface px-3 py-1.5 text-xs font-semibold text-adm-fg hover:bg-adm-surface-2 transition-colors cursor-pointer"
+              >
+                Draft All
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {showOptions && (
+        <div id="product-options-drawer">
+          <OptionManager
+            productId={productId}
+            initialOptions={initialOptions}
+            embedded
+            hasUnsavedVariantChanges={changedCount > 0}
+            onSaved={() => setChanges({})}
+          />
+        </div>
+      )}
 
       {error && (
         <div
           role="alert"
-          className="mb-4 rounded-xl border border-adm-danger-border bg-adm-danger-bg px-4 py-3 text-sm font-medium text-adm-danger"
+          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-3 py-2 text-xs font-medium text-adm-danger"
         >
           {error}
         </div>
@@ -167,7 +222,7 @@ export function VariantTable({
       {success && (
         <div
           role="status"
-          className="mb-4 rounded-xl border border-adm-success-border bg-adm-success-bg px-4 py-3 text-sm font-medium text-adm-success"
+          className="rounded-xl border border-adm-success-border bg-adm-success-bg px-3 py-2 text-xs font-medium text-adm-success"
         >
           Variants updated.
         </div>
@@ -177,23 +232,25 @@ export function VariantTable({
         tabIndex={0}
         role="region"
         aria-labelledby="variants-table-caption"
-        className="overflow-x-auto rounded-xl border border-adm-border"
+        className="admin-table-region rounded-xl border border-adm-border"
       >
-        <table className="w-full text-sm text-adm-fg-2">
+        <table className="admin-responsive-table w-full text-sm text-adm-fg-2">
           <caption id="variants-table-caption" className="sr-only">
             SKU variants pricing and inventory table
           </caption>
           <thead>
             <tr className="border-b border-adm-border bg-adm-surface-2/70 text-left text-xs font-medium text-adm-muted">
               {optionKeys.map((key) => (
-                <th scope="col" key={key} className="px-4 py-3">
+                <th scope="col" key={key} className="px-3.5 py-2.5">
                   {key}
                 </th>
               ))}
-              <th scope="col" className="px-4 py-3">SKU</th>
-              <th scope="col" className="px-4 py-3">Price (BDT)</th>
-              <th scope="col" className="px-4 py-3">Stock</th>
-              <th scope="col" className="px-4 py-3 text-center">Status</th>
+              <th scope="col" className="px-3.5 py-2.5">SKU</th>
+              {showPriceColumn && (
+                <th scope="col" className="px-3.5 py-2.5">Price (BDT)</th>
+              )}
+              <th scope="col" className="px-3.5 py-2.5">Stock</th>
+              <th scope="col" className="px-3.5 py-2.5 text-center">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-adm-border bg-adm-surface">
@@ -203,6 +260,7 @@ export function VariantTable({
                 variant={v}
                 state={getVariantState(v)}
                 optionKeys={optionKeys}
+                showPrice={showPriceColumn}
                 isDirty={!!changes[v.id]}
                 onChange={handleChange}
               />
@@ -211,16 +269,12 @@ export function VariantTable({
         </table>
       </div>
 
-      <div className="mt-5 flex items-center justify-end border-t border-adm-border pt-4">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!hasChanges || isPending}
-          className="min-h-[42px] rounded-xl bg-adm-accent px-5 py-2 text-xs font-semibold text-adm-accent-fg hover:bg-adm-accent-hover disabled:cursor-not-allowed disabled:opacity-45 transition-colors cursor-pointer"
-        >
-          {isPending ? 'Saving...' : 'Save Variant Changes'}
-        </button>
-      </div>
+      {!showPriceColumn && (
+        <p className="text-[11px] text-adm-muted">
+          Single-SKU product — price uses Base Price above. Click{' '}
+          <span className="font-medium text-adm-fg-2">Add Options</span> to configure size, color, or variant pricing.
+        </p>
+      )}
     </div>
   )
 }

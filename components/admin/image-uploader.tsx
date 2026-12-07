@@ -11,8 +11,10 @@ import {
 
 export function ImageUploader({
   productId,
+  variant = 'banner',
 }: {
   productId: string
+  variant?: 'tile' | 'banner'
 }) {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -84,14 +86,65 @@ export function ImageUploader({
     }
   }
 
-  return (
-    <div className="space-y-3">
-      <h3 className="text-xs font-semibold text-adm-fg-2">Upload Images</h3>
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      accept=".jpg,.jpeg,.png,.webp"
+      onChange={handleFileChange}
+      className="hidden"
+      aria-hidden="true"
+      tabIndex={-1}
+    />
+  )
 
+  if (variant === 'tile') {
+    return (
+      <div
+        onDragEnter={handleDrag}
+        onDragOver={handleDrag}
+        onDragLeave={handleDrag}
+        onDrop={handleDrop}
+        className="relative"
+      >
+        {fileInput}
+        <button
+          type="button"
+          disabled={isUploading}
+          onClick={() => fileInputRef.current?.click()}
+          aria-label="Upload product images"
+          title={error ?? `Add JPEG, PNG, or WebP (max ${ADMIN_IMAGE_MAX_SIZE_MB}MB)`}
+          className={`aspect-square w-full flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-2 text-center cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+            error
+              ? 'border-adm-danger-border bg-adm-danger-bg/50 text-adm-danger'
+              : dragActive
+                ? 'border-adm-accent bg-adm-accent-tint/50 text-adm-accent-text'
+                : 'border-adm-input-border/70 bg-adm-surface-2/40 text-adm-muted hover:border-adm-accent hover:bg-adm-surface-2/80 hover:text-adm-fg'
+          }`}
+        >
+          {isUploading ? (
+            <>
+              <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-adm-accent border-t-transparent" />
+              <span className="text-[11px] font-medium text-adm-fg">Uploading</span>
+            </>
+          ) : (
+            <>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              <span className="text-[11px] font-semibold">Add photo</span>
+            </>
+          )}
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-2">
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-4 py-3 text-sm font-medium text-adm-danger"
+          className="rounded-xl border border-adm-danger-border bg-adm-danger-bg px-3 py-2 text-xs font-medium text-adm-danger"
         >
           {error}
         </div>
@@ -104,65 +157,38 @@ export function ImageUploader({
         onDrop={handleDrop}
         className="w-full"
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept=".jpg,.jpeg,.png,.webp"
-          onChange={handleFileChange}
-          className="hidden"
-          aria-hidden="true"
-          tabIndex={-1}
-        />
+        {fileInput}
 
         <button
           type="button"
           disabled={isUploading}
           onClick={() => fileInputRef.current?.click()}
-          className={`w-full flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 text-center cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+          className={`w-full flex items-center justify-center gap-3 rounded-xl border-2 border-dashed px-4 py-4 text-left cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
             dragActive
               ? 'border-adm-accent bg-adm-accent-tint/50'
               : 'border-adm-input-border/70 bg-adm-surface-2/40 hover:border-adm-accent hover:bg-adm-surface-2/80'
           }`}
         >
           {isUploading ? (
-            <div className="flex flex-col items-center justify-center gap-3">
-              <svg
-                className="h-7 w-7 animate-spin text-adm-accent"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                />
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                />
-              </svg>
-              <span className="text-sm font-medium text-adm-fg">
-                Uploading...
-              </span>
+            <div className="flex items-center gap-2.5">
+              <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-adm-accent border-t-transparent" />
+              <span className="text-xs font-medium text-adm-fg">Uploading...</span>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-adm-accent-tint border border-adm-accent-border text-adm-accent-text">
-                <Upload className="h-5 w-5" aria-hidden="true" />
+            <>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-adm-accent-tint border border-adm-accent-border text-adm-accent-text">
+                <Upload className="h-4 w-4" aria-hidden="true" />
               </div>
-              <p className="text-sm font-medium text-adm-fg">
-                Drop images or <span className="text-adm-accent-text underline underline-offset-4">browse</span>
-              </p>
-              <p className="font-mono text-xs text-adm-muted">
-                JPEG, PNG, WebP up to {ADMIN_IMAGE_MAX_SIZE_MB}MB
-              </p>
-            </div>
+              <div>
+                <p className="text-xs font-semibold text-adm-fg">
+                  Drop photos here or{' '}
+                  <span className="text-adm-accent-text underline underline-offset-4">browse</span>
+                </p>
+                <p className="font-mono text-[11px] text-adm-muted">
+                  JPEG, PNG, WebP up to {ADMIN_IMAGE_MAX_SIZE_MB}MB
+                </p>
+              </div>
+            </>
           )}
         </button>
       </div>

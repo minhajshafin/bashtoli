@@ -6,9 +6,7 @@ import {
   type AdminProductDetail,
 } from '@/lib/queries/admin-products'
 import { ProductForm } from '@/components/admin/product-form'
-import { OptionManager } from '@/components/admin/option-manager'
 import { VariantTable } from '@/components/admin/variant-table'
-import { ImageUploader } from '@/components/admin/image-uploader'
 import { ImageGalleryAdmin } from '@/components/admin/image-gallery-admin'
 
 export const metadata: Metadata = {
@@ -51,16 +49,27 @@ export default async function EditProductPage({ params }: PageProps) {
       product={product}
       categories={categories}
       selectedCategoryIds={selectedCategoryIds}
+      bottomSection={
+        <VariantTable
+          productId={id}
+          variants={variants}
+          initialOptions={options}
+        />
+      }
     >
-      <div className="rounded-2xl border border-adm-border bg-adm-surface p-6 shadow-subtle space-y-6">
-        <h2 className="admin-section-title text-adm-fg">Images</h2>
-        <ImageGalleryAdmin images={images} />
-        <ImageUploader productId={id} />
-      </div>
-
-      <div className="space-y-6">
-        <OptionManager productId={id} initialOptions={options} />
-        <VariantTable productId={id} variants={variants} />
+      <div className="rounded-2xl border border-adm-border bg-adm-surface p-4 sm:p-5 shadow-subtle space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="admin-section-title text-adm-fg">Media</h2>
+            <span className="inline-flex items-center rounded-full bg-adm-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-adm-muted border border-adm-border tabular-nums">
+              {images.length}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-adm-muted">
+            JPEG, PNG, WebP · max 5MB
+          </span>
+        </div>
+        <ImageGalleryAdmin productId={id} images={images} />
       </div>
     </ProductForm>
   )
