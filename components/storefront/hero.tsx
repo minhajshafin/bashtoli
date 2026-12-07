@@ -81,7 +81,7 @@ function HeroSlideshow({ slides }: { slides?: HeroSlideItem[] }) {
 
           {/* Floating Curation Pill Badge */}
           <div
-            className="absolute top-4 sm:top-5 left-4 sm:left-5 px-3 sm:px-3.5 py-1 sm:py-1.5 type-kicker text-[9px] sm:text-[10px] z-10 pointer-events-none rounded-full transition-colors duration-400 tracking-wider shadow-md backdrop-blur-xs"
+            className="absolute top-4 sm:top-5 left-4 sm:left-5 px-3 sm:px-3.5 py-1.5 font-sans font-semibold uppercase leading-none text-[10px] sm:text-[11px] z-10 pointer-events-none rounded-full transition-colors duration-400 tracking-wider shadow-md backdrop-blur-xs"
             style={{
               backgroundColor: preset.bg,
               color: preset.text,
@@ -112,24 +112,6 @@ function HeroSlideshow({ slides }: { slides?: HeroSlideItem[] }) {
             </div>
           )}
         </div>
-      </div>
-
-      {/* Floating Archival Spec Note (Desktop & Tablet) */}
-      <div
-        className="absolute -left-6 sm:-left-14 md:-left-16 lg:-left-20 bottom-14 sm:bottom-16 px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-elevation-3 hidden sm:block z-20 pointer-events-none rounded-xl bg-bg-surface-elevated border border-gold-500/35 max-w-[170px] sm:max-w-[185px] animate-fade-in ring-1 ring-gold-500/10"
-      >
-        <div className="flex items-center justify-between gap-2 mb-0.5">
-          <span className="type-kicker text-[8px] text-gold-700 tracking-[0.25em]">
-            ARCHIVE № {String(slide + 1).padStart(2, '0')}
-          </span>
-          <span className="h-1.5 w-1.5 rounded-full bg-gold-600 animate-pulse" />
-        </div>
-        <p className="font-display text-[13px] font-semibold text-forest-950 leading-snug tracking-tight">
-          {currentSlide.badge_text}
-        </p>
-        <p className="type-body-sm text-[10px] text-forest-750 font-medium mt-0.5 leading-tight">
-          {currentSlide.subtext || 'Handcrafted in Dhaka'}
-        </p>
       </div>
     </div>
   )

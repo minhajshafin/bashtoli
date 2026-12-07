@@ -75,7 +75,7 @@ export function ProductCarousel({
       <div className="flex items-center justify-between mb-3 sm:mb-4.5 gap-2 px-4 sm:px-0">
         <div className="min-w-0 pr-2">
           <h2 className="type-heading font-medium text-forest-950 truncate">
-            The Writing Desk
+            Featured Products
           </h2>
         </div>
 
