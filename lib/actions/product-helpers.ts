@@ -1,5 +1,6 @@
 import { revalidatePath, updateTag } from 'next/cache'
 import { extractProductImageStoragePath } from '@/lib/utils/storage-path'
+export { escapeLikePattern } from '@/lib/utils/escape-like'
 
 const ADMIN_PRODUCTS_PATH = '/admin/products'
 const ADMIN_CATEGORIES_PATH = '/admin/categories'
@@ -18,12 +19,6 @@ export function extractProductImageStoragePaths(urls: string[]): string[] {
   return Array.from(paths)
 }
 
-/**
- * Escapes PostgreSQL LIKE/ILIKE special characters in search strings.
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
-}
 
 /**
  * Revalidates admin and storefront paths/tags affected by product mutations.

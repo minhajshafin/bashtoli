@@ -1,6 +1,14 @@
 import { createPublicClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
 import { unstable_cache } from 'next/cache'
+import {
+  STOREFRONT_MAX_PAGE,
+  STOREFRONT_MAX_PAGE_SIZE,
+  STOREFRONT_PRODUCTS_PAGE_SIZE,
+  STOREFRONT_SEARCH_MAX_LENGTH,
+  type StorefrontSortValue,
+} from '@/lib/constants/catalog'
+import { escapeLikePattern } from '@/lib/utils/escape-like'
 
 import {
   getPrimaryCategory,
@@ -46,7 +54,7 @@ function hydrateStorefrontProducts(
 interface GetStorefrontProductsParams {
   categorySlug?: string
   search?: string
-  sort?: 'featured' | 'price-asc' | 'price-desc' | 'new'
+  sort?: StorefrontSortValue
   page?: number
   limit?: number
 }
@@ -54,7 +62,7 @@ interface GetStorefrontProductsParams {
 const fetchStorefrontProductsFromDb = async (
   categorySlug: string,
   search: string,
-  sort: 'featured' | 'price-asc' | 'price-desc' | 'new',
+  sort: StorefrontSortValue,
   page: number,
   limit: number,
 ): Promise<{
@@ -116,17 +124,20 @@ const fetchStorefrontProductsFromDb = async (
     }
 
     if (search && search.trim()) {
-      q = q.ilike('name', `%${search.trim()}%`)
+      q = q.ilike('name', `%${escapeLikePattern(search.trim())}%`)
     }
 
     if (sort === 'price-asc') {
-      q = q.order('base_price', { ascending: true })
+      q = q.order('base_price', { ascending: true }).order('id', { ascending: true })
     } else if (sort === 'price-desc') {
-      q = q.order('base_price', { ascending: false })
+      q = q.order('base_price', { ascending: false }).order('id', { ascending: true })
     } else if (sort === 'featured') {
-      q = q.order('featured', { ascending: false }).order('created_at', { ascending: false })
+      q = q
+        .order('featured', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
     } else {
-      q = q.order('created_at', { ascending: false })
+      q = q.order('created_at', { ascending: false }).order('id', { ascending: true })
     }
 
     return q
@@ -194,12 +205,21 @@ export async function getStorefrontProducts({
   search = '',
   sort = 'new',
   page = 1,
-  limit = 12,
+  limit = STOREFRONT_PRODUCTS_PAGE_SIZE,
 }: GetStorefrontProductsParams): Promise<{
   products: ProductWithDetails[]
   totalCount: number
 }> {
-  return getCachedStorefrontProducts(categorySlug, search, sort, page, limit)
+  const safeCategorySlug = categorySlug.trim().toLowerCase()
+  const safeSearch = search.trim().slice(0, STOREFRONT_SEARCH_MAX_LENGTH).trim()
+  const safePage = Number.isFinite(page)
+    ? Math.min(STOREFRONT_MAX_PAGE, Math.max(1, Math.trunc(page)))
+    : 1
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(STOREFRONT_MAX_PAGE_SIZE, Math.max(1, Math.trunc(limit)))
+    : STOREFRONT_PRODUCTS_PAGE_SIZE
+
+  return getCachedStorefrontProducts(safeCategorySlug, safeSearch, sort, safePage, safeLimit)
 }
 
 export interface StorefrontCategoryItem {

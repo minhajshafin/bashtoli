@@ -10,7 +10,7 @@
 
 ## Unit Testing (Vitest)
 
-Unit tests live under `tests/unit/` (65 test suites, 551 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion, store settings threshold bounds, and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, persisted low-stock threshold settings, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
+Unit tests live under `tests/unit/` (69 test suites, 567 tests) and cover validation schemas (including pre-validation trimming/normalization for staff email promotion, store settings threshold bounds, storefront catalog query params, and Bangladeshi address phone formats), edge middleware/CSP/rate limiters, URL/redirect safety helpers, delivery fee math, order access policies and redacted DTO rendering, auth/OTP actions and recovery UI, checkout/order status/lookup/CSV export, cart/wishlist state and merges, saved addresses, Resend order/suggestion email dispatches, persisted low-stock threshold settings, `/api/products` and `/api/search` routes, storefront catalog queries and hybrid progressive loading grid, admin catalog/bulk/multi-category/storefront actions, admin/dashboard queries, image upload validation, and storefront/admin UI components.
 
 Coverage is powered by `@vitest/coverage-v8` (`vitest.config.ts`) across `lib/`, `components/`, and `app/` (excluding `lib/supabase/database.types.ts` and test files).
 
@@ -27,7 +27,7 @@ npm run test:coverage
 
 ## E2E Testing (Playwright)
 
-Bashtoli features a 27-test Playwright regression suite across 14 spec files validating critical customer shopping journeys, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
+Bashtoli features a 28-test Playwright regression suite across 15 spec files validating critical customer shopping journeys, hybrid catalog progressive loading, Email OTP auth & recovery, account synchronization workflows, customer suggestions, and admin operational & RBAC controls against a real Next.js server and staging Supabase database.
 
 ### Test Architecture & Seeding
 
@@ -44,6 +44,7 @@ Bashtoli features a 27-test Playwright regression suite across 14 spec files val
 | Test Spec | Journey Covered | Key Verifications |
 |---|---|---|
 | `tests/e2e/checkout.spec.ts` | **Guest Checkout & Order Verification Gate** | PDP browsing, add-to-bag, delivery zone selection, COD placement, `?token=` full receipt view, and phone verification gate / `/order/lookup`. |
+| `tests/e2e/shop-hybrid-catalog.spec.ts` | **Shop Hybrid Catalog Loading** | 360px mobile viewport & 44px touch-target check, 20-item SSR initial batch, 2 auto-loaded scroll batches (`IntersectionObserver`), manual Load More fallback after 60 items, completion indicator, and Back-navigation state restoration. |
 | `tests/e2e/storefront-low-stock-badge.spec.ts` | **Storefront Low-Stock Badge** | Renders single `Only N left` badge on homepage featured cards, low-stock catalog cards (`360x640` mobile check), and PDP price row without duplicate quantity-row pills; keeps healthy items badge-free; and clears badges across homepage (including browser Back restore), catalog, and PDP immediately after admin restock. |
 | `tests/e2e/order-token-caching.spec.ts` | **Order Token & Cache Isolation** | Ensures HTML responses without valid tokens never contain customer PII and consecutive requests with different tokens are never cached. |
 | `tests/e2e/auth-otp.spec.ts` | **Email OTP Auth & Recovery** | 360px mobile viewport layout check, unconfirmed signup verification via OTP code, and 3-step forgot-password recovery flow. |
@@ -72,6 +73,7 @@ npx playwright test --headed
 
 # Run a specific test suite
 npx playwright test tests/e2e/checkout.spec.ts
+npx playwright test tests/e2e/shop-hybrid-catalog.spec.ts
 npx playwright test tests/e2e/storefront-low-stock-badge.spec.ts
 npx playwright test tests/e2e/auth-otp.spec.ts
 npx playwright test tests/e2e/order-token-caching.spec.ts

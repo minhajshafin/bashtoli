@@ -9,7 +9,9 @@ import {
   type JoinedProductCategoryRow,
 } from '@/lib/utils/product-categories'
 import { getStorefrontStockSummary } from '@/lib/constants/low-stock'
+import { STOREFRONT_SEARCH_MAX_LENGTH } from '@/lib/constants/catalog'
 import { getLowStockThreshold } from '@/lib/queries/store-settings'
+import { escapeLikePattern } from '@/lib/utils/escape-like'
 
 export async function GET(request: Request) {
   // Apply per-IP rate limiter (prefix rl:search, 30 req / 60 s)
@@ -27,14 +29,14 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
   // Cap search query at 64 characters
   const rawQ = searchParams.get('q')?.trim() || ''
-  const q = rawQ.slice(0, 64).trim()
+  const q = rawQ.slice(0, STOREFRONT_SEARCH_MAX_LENGTH).trim()
 
   if (!q) {
     return NextResponse.json({ products: [] })
   }
 
   // Escape PostgreSQL LIKE special characters: backslash, percent, underscore
-  const escapedQ = q.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
+  const escapedQ = escapeLikePattern(q)
 
   try {
     const supabase = createPublicClient()

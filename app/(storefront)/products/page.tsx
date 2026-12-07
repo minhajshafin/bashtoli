@@ -2,18 +2,17 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { getStorefrontProducts, getStorefrontCategories } from '@/lib/queries/products'
 import { getLowStockThreshold } from '@/lib/queries/store-settings'
-import { ProductCard } from '@/components/storefront/product-card'
+import { ProductCatalogGrid } from '@/components/storefront/product-catalog-grid'
 import { CategoryFilter } from '@/components/storefront/category-filter'
 import { SortDropdown } from '@/components/storefront/sort-dropdown'
-import { Pagination } from '@/components/storefront/pagination'
 import { BambooPaperWatermark } from '@/components/storefront/bamboo-motifs'
+import { STOREFRONT_PRODUCTS_PAGE_SIZE, parseStorefrontSort } from '@/lib/constants/catalog'
 
 interface ProductsPageProps {
   searchParams: Promise<{
     category?: string
     q?: string
     sort?: string
-    page?: string
   }>
 }
 
@@ -40,33 +39,27 @@ export const metadata = {
  */
 export default async function ProductsPage({ searchParams }: ProductsPageProps) {
   const resolvedSearchParams = await searchParams
-  const activeCategorySlug = resolvedSearchParams.category
-  const searchQuery = resolvedSearchParams.q
-  const sortParam = resolvedSearchParams.sort
-  const validSorts = ['featured', 'price-asc', 'price-desc', 'new'] as const
-  type SortValue = (typeof validSorts)[number]
-  const sort: SortValue = (validSorts as readonly string[]).includes(sortParam ?? '')
-    ? (sortParam as SortValue)
-    : 'new'
-  const currentPage = Math.max(1, parseInt(resolvedSearchParams.page || '1', 10))
+  const activeCategorySlug = resolvedSearchParams.category?.trim() || undefined
+  const searchQuery = resolvedSearchParams.q?.trim() || undefined
+  const sort = parseStorefrontSort(resolvedSearchParams.sort)
 
-  const limit = 12
+  const limit = STOREFRONT_PRODUCTS_PAGE_SIZE
 
-  // Fetch products, categories, and persisted low-stock threshold concurrently
+  // Fetch initial batch, categories, and persisted low-stock threshold concurrently
   const [{ products, totalCount }, categories, lowStockThreshold] = await Promise.all([
     getStorefrontProducts({
       categorySlug: activeCategorySlug,
       search: searchQuery,
       sort,
-      page: currentPage,
+      page: 1,
       limit,
     }),
     getStorefrontCategories(),
     getLowStockThreshold(),
   ])
 
-  const totalPages = Math.ceil(totalCount / limit)
   const activeCategory = categories.find((cat) => cat.slug === activeCategorySlug)
+  const filterKey = JSON.stringify([activeCategorySlug ?? '', searchQuery ?? '', sort])
 
   return (
     <div className="relative min-h-screen bg-cream-50 bg-laid-paper flex flex-col">
@@ -114,52 +107,44 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
 
       {/* 3. Main Full-Width Product Gallery Canvas */}
       <div className="flex-1 max-w-[1440px] xl:max-w-[1520px] w-full mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 py-4 sm:py-7 lg:py-9 pb-24 sm:pb-16">
-        {/* Results status bar */}
-        <div className="flex items-center justify-between mb-3.5 sm:mb-6 pb-2 sm:pb-3 border-b border-forest-900/10">
-          <p className="text-[11px] sm:text-xs font-sans text-forest-700">
-            Showing <span className="font-semibold text-forest-950">{products.length}</span> of{' '}
-            <span className="font-semibold text-forest-950">{totalCount}</span> pieces
-            {searchQuery && (
-              <>
-                {' '}
-                for &ldquo;<span className="font-semibold text-forest-950">{searchQuery}</span>&rdquo;
-              </>
-            )}
-          </p>
-
-          {(activeCategorySlug || searchQuery) && (
-            <Link
-              href="/products"
-              className="text-[11px] sm:text-xs font-sans font-medium text-forest-600 hover:text-gold-700 transition-colors"
-            >
-              Reset filters &rarr;
-            </Link>
-          )}
-        </div>
-
-        {/* Gallery Grid (2-col mobile, 3-col tablet, 4-col laptop, 5-col desktop) */}
         {products.length > 0 ? (
+          <ProductCatalogGrid
+            key={filterKey}
+            initialProducts={products}
+            totalCount={totalCount}
+            lowStockThreshold={lowStockThreshold}
+            categorySlug={activeCategorySlug}
+            searchQuery={searchQuery}
+            sort={sort}
+            pageSize={limit}
+          />
+        ) : (
           <>
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5">
-              {products.map((product, idx) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  lowStockThreshold={lowStockThreshold}
-                  priority={idx < 2}
-                  loading={idx < 2 ? 'eager' : 'lazy'}
-                />
-              ))}
+            {/* Results status bar */}
+            <div className="flex items-center justify-between mb-3.5 sm:mb-6 pb-2 sm:pb-3 border-b border-forest-900/10">
+              <p className="text-[11px] sm:text-xs font-sans text-forest-700">
+                Showing <span className="font-semibold text-forest-950">0</span> of{' '}
+                <span className="font-semibold text-forest-950">{totalCount}</span> pieces
+                {searchQuery && (
+                  <>
+                    {' '}
+                    for &ldquo;<span className="font-semibold text-forest-950">{searchQuery}</span>&rdquo;
+                  </>
+                )}
+              </p>
+
+              {(activeCategorySlug || searchQuery) && (
+                <Link
+                  href="/products"
+                  className="text-[11px] sm:text-xs font-sans font-medium text-forest-600 hover:text-gold-700 transition-colors"
+                >
+                  Reset filters &rarr;
+                </Link>
+              )}
             </div>
 
-            {/* Tactile Pagination */}
-            <div className="mt-8 sm:mt-16">
-              <Pagination currentPage={currentPage} totalPages={totalPages} />
-            </div>
-          </>
-        ) : (
-          /* Tactile Stationery Empty State */
-          <div className="relative overflow-hidden flex flex-col items-center justify-center rounded-3xl border border-forest-900/15 bg-cream-50/80 py-18 px-6 text-center my-6">
+            {/* Tactile Stationery Empty State */}
+            <div className="relative overflow-hidden flex flex-col items-center justify-center rounded-3xl border border-forest-900/15 bg-cream-50/80 py-18 px-6 text-center my-6">
             <BambooPaperWatermark
               theme="light"
               className="top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 opacity-30"
@@ -199,6 +184,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
               </Link>
             </div>
           </div>
+          </>
         )}
       </div>
     </div>

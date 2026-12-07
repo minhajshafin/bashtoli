@@ -18,6 +18,7 @@
  *   order      — 5 requests / 60 s per IP  (guest order lookup)
  *   checkout   — 5 requests / 60 s per IP  (order placement)
  *   search     — 30 requests / 60 s per IP (catalog product search)
+ *   catalog    — 60 requests / 60 s per IP (storefront catalog pagination batches)
  */
 
 import { Ratelimit } from '@upstash/ratelimit'
@@ -106,6 +107,7 @@ let otpSendLimiter: Ratelimit | null = null
 let orderLimiter: Ratelimit | null = null
 let checkoutLimiter: Ratelimit | null = null
 let searchLimiter: Ratelimit | null = null
+let catalogLimiter: Ratelimit | null = null
 
 async function hashIdentifier(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value.trim().toLowerCase())
@@ -183,6 +185,18 @@ function getSearchLimiter(): Ratelimit {
     })
   }
   return searchLimiter
+}
+
+function getCatalogLimiter(): Ratelimit {
+  if (!catalogLimiter) {
+    catalogLimiter = new Ratelimit({
+      redis: Redis.fromEnv(),
+      limiter: Ratelimit.slidingWindow(60, '60 s'),
+      prefix: 'rl:catalog',
+      analytics: false,
+    })
+  }
+  return catalogLimiter
 }
 
 // ── Public API ────────────────────────────────────────────────
@@ -311,4 +325,15 @@ export async function checkSearchRateLimit(
     console.error('[rate-limit] Search limiter error:', err)
     return { limited: false }
   }
+}
+
+/**
+ * Check the storefront catalog rate limit for the given request or headers.
+ * Limits to 60 requests / 60 s per IP (prefix: rl:catalog).
+ * Returns `{ limited: false }` when Upstash is not configured (fail-open).
+ */
+export async function checkCatalogRateLimit(
+  requestOrHeaders?: RateLimitTarget
+): Promise<RateLimitResult> {
+  return runLimiter(getCatalogLimiter, resolveIp(requestOrHeaders), 'Catalog')
 }

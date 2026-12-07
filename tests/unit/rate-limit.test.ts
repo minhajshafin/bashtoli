@@ -8,6 +8,7 @@ import {
   checkOrderLookupRateLimit,
   checkCheckoutRateLimit,
   checkSearchRateLimit,
+  checkCatalogRateLimit,
 } from '@/lib/supabase/rate-limit'
 import type { NextRequest } from 'next/server'
 
@@ -123,6 +124,15 @@ describe('Rate Limiting & Security Hardening (lib/supabase/rate-limit.ts)', () =
         headers: { 'x-real-ip': '1.2.3.4' },
       })
       const res = await checkSearchRateLimit(req)
+      expect(res).toEqual({ limited: false })
+      expect(mockLimit).not.toHaveBeenCalled()
+    })
+
+    it('allows catalog requests through when Redis is not configured', async () => {
+      const req = new Request('http://localhost:3000/api/products?page=2', {
+        headers: { 'x-real-ip': '1.2.3.4' },
+      })
+      const res = await checkCatalogRateLimit(req)
       expect(res).toEqual({ limited: false })
       expect(mockLimit).not.toHaveBeenCalled()
     })
@@ -253,6 +263,26 @@ describe('Rate Limiting & Security Hardening (lib/supabase/rate-limit.ts)', () =
       const res = await checkSearchRateLimit(req)
       expect(res).toEqual({ limited: false })
       consoleSpy.mockRestore()
+    })
+
+    it('enforces catalog rate limit returning retryAfter when limited', async () => {
+      const resetTime = Date.now() + 15_000
+      mockLimit.mockResolvedValueOnce({
+        success: false,
+        limit: 60,
+        remaining: 0,
+        reset: resetTime,
+      })
+
+      const req = new Request('http://localhost:3000/api/products?page=2', {
+        headers: { 'x-real-ip': '198.51.100.77' },
+      })
+      const res = await checkCatalogRateLimit(req)
+      expect(res.limited).toBe(true)
+      if (res.limited) {
+        expect(res.retryAfter).toBeGreaterThanOrEqual(14)
+        expect(res.retryAfter).toBeLessThanOrEqual(16)
+      }
     })
 
     it('hashes email identifiers for per-email OTP verify and send limits without exposing raw PII', async () => {

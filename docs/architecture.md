@@ -58,7 +58,7 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 | Route | Access | Purpose |
 |---|---|---|
 | `/` | Public | Homepage with dynamic hero carousel, 7-slot category collage, and featured items |
-| `/products` | Public | Catalog browsing with category filtering, search, and sorting |
+| `/products` | Public | Catalog browsing with category filtering, search, sorting, and hybrid auto-scroll / Load More batching |
 | `/products/[slug]` | Public | Product detail page (PDP) with multi-variant selectors, gallery, and stock indicator |
 | `/bag` (`/cart` redirects to `/bag`) | Public | Shopping bag overview with quantity modification and checkout launch |
 | `/checkout` | Public | Cash-on-Delivery (COD) checkout form (pre-filled for authenticated customers) |
@@ -71,7 +71,7 @@ Bashtoli is a monolithic Next.js application (App Router) serving both the custo
 | `/account/profile` | Authenticated | Personal details and password change |
 | `/login`, `/signup`, `/forgot-password`, `/reset-password` | Public | Customer login, OTP signup verification, and 3-step OTP password recovery |
 | `/about`, `/privacy`, `/terms` | Public | Store overview, privacy policy, and customer terms |
-| `/api/search`, `/api/auth/callback` | Public | Rate-limited catalog search API and legacy/PKCE auth callback bridge |
+| `/api/products`, `/api/search`, `/api/auth/callback` | Public | Rate-limited catalog batching API, catalog search API, and legacy/PKCE auth callback bridge |
 
 ### Admin Dashboard (Protected: `staff` or `admin` role)
 
@@ -212,6 +212,7 @@ Rate limiting is orchestrated via `@upstash/ratelimit` across `proxy.ts` (`lib/s
 | `orderLookupLimiter` | `rl:order:<ip>` | 5 requests | 60 seconds | Protects `/order*` middleware routes (HTTP 429) and `lookupOrder` Server Action |
 | `checkoutLimiter` | `rl:checkout:<ip>` | 5 attempts | 60 seconds | Protects `submitCheckout` validation and `place_order` RPC calls |
 | `searchLimiter` | `rl:search:<ip>` | 30 requests | 60 seconds | Protects `GET /api/search` (returns HTTP 429 + `Retry-After`) |
+| `catalogLimiter` | `rl:catalog:<ip>` | 60 requests | 60 seconds | Protects `GET /api/products` (returns HTTP 429 + `Retry-After`) |
 
 **Fail-Open Guarantee**: If Upstash Redis is unreachable or unconfigured in non-production environments, rate limiters gracefully log a warning and allow legitimate customer traffic to proceed uninterrupted. In production runtime, missing Upstash credentials throw at startup/invocation.
 
@@ -233,7 +234,7 @@ bashtoli/
 │   ├── (auth)/                 # Auth routes (/login, /signup, /forgot-password, /reset-password)
 │   ├── (storefront)/           # Public storefront & authenticated /account/* routes
 │   ├── admin/                  # Protected administrative dashboard
-│   ├── api/                    # Route handlers (/api/search, /api/auth/callback)
+│   ├── api/                    # Route handlers (/api/products, /api/search, /api/auth/callback)
 │   └── layout.tsx              # Root HTML layout & fonts
 ├── components/                 # React UI components
 │   ├── admin/                  # Admin-specific management controls
