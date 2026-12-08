@@ -3,10 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 const mockRouterRefresh = vi.fn()
+const mockRouterPush = vi.fn()
 const mockToggleProductActive = vi.fn()
 const mockToggleProductFeatured = vi.fn()
 const mockDeleteProduct = vi.fn()
 const mockBulkUpdateProductStatus = vi.fn()
+const mockBulkUpdateProductCategories = vi.fn()
 const mockBulkDeleteProducts = vi.fn()
 const mockUpdateVariantsBulk = vi.fn()
 const mockSaveProductOptionsAndValues = vi.fn()
@@ -16,7 +18,7 @@ const mockDeleteProductImage = vi.fn()
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push: mockRouterPush,
     refresh: mockRouterRefresh,
   }),
 }))
@@ -64,6 +66,8 @@ vi.mock('@/lib/actions/product-delete', () => ({
 
 vi.mock('@/lib/actions/product-bulk', () => ({
   bulkUpdateProductStatus: (...args: unknown[]) => mockBulkUpdateProductStatus(...args),
+  bulkUpdateProductCategories: (...args: unknown[]) =>
+    mockBulkUpdateProductCategories(...args),
   bulkDeleteProducts: (...args: unknown[]) => mockBulkDeleteProducts(...args),
 }))
 
@@ -87,6 +91,7 @@ import { ToastProvider } from '@/components/ui/toast'
 import { AdminConfirmDialogProvider } from '@/components/admin/admin-confirm-dialog'
 import { DeleteProductButton } from '@/components/admin/product-row-controls'
 import { ProductList, type ProductWithCategory } from '@/components/admin/product-list'
+import { AdminProductCategoryFilter } from '@/components/admin/admin-product-category-filter'
 import { ProductSidebarCards } from '@/components/admin/product-sidebar-cards'
 import { ProductStudioHeader } from '@/components/admin/product-studio-header'
 import { VariantTable } from '@/components/admin/variant-table'
@@ -284,6 +289,74 @@ describe('Admin Products Multi-Category & Bulk Selection UI', () => {
         },
       })
     })
+  })
+
+  it('ProductList opens BulkCategoryDialog, displays preview counts, and submits bulkUpdateProductCategories', async () => {
+    mockBulkUpdateProductCategories.mockResolvedValueOnce({
+      error: null,
+      updatedCount: 2,
+    })
+
+    renderWithProviders(
+      <ProductList
+        products={SAMPLE_PRODUCTS}
+        categories={[CAT_NOTEBOOKS, CAT_GIFT]}
+        totalCount={2}
+        currentFilters={{ status: 'all', search: '', category: 'all' }}
+      />
+    )
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Select all products on this page' })
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Categories' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Edit Categories' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Replace' }))
+    expect(
+      screen.getByText(/mark the selected products as/i)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Notebooks/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 2 products' }))
+
+    await waitFor(() => {
+      expect(mockBulkUpdateProductCategories).toHaveBeenCalledWith({
+        mode: 'replace',
+        categoryIds: [CAT_NOTEBOOKS.id],
+        selection: {
+          scope: 'ids',
+          productIds: [SAMPLE_PRODUCTS[0].id, SAMPLE_PRODUCTS[1].id],
+        },
+      })
+    })
+    expect(mockRouterRefresh).toHaveBeenCalled()
+  })
+
+  it('AdminProductCategoryFilter navigates with selected category while preserving status and search', () => {
+    renderWithProviders(
+      <AdminProductCategoryFilter
+        categories={[CAT_NOTEBOOKS, CAT_GIFT]}
+        currentCategory="all"
+        currentStatus="active"
+        currentSearch="journal"
+      />
+    )
+
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Filter products by category' }),
+      { target: { value: 'notebooks' } }
+    )
+
+    expect(mockRouterPush).toHaveBeenCalledWith(
+      '/admin/products?status=active&search=journal&category=notebooks&page=1'
+    )
   })
 
   it('ProductStudioHeader shows live title, Preview link instead of View Store, and unified Save button', () => {

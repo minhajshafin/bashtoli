@@ -3,11 +3,16 @@ import Link from 'next/link'
 import { connection } from 'next/server'
 import { Plus, Search, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
+  fetchAdminCategories,
   fetchAdminProducts,
   ADMIN_PRODUCTS_PAGE_SIZE,
   type AdminProductListItem,
 } from '@/lib/queries/admin-products'
 import { ProductList } from '@/components/admin/product-list'
+import { AdminProductCategoryFilter } from '@/components/admin/admin-product-category-filter'
+import type { Database } from '@/lib/supabase/database.types'
+
+type CategoryRow = Database['public']['Tables']['categories']['Row']
 
 export const metadata: Metadata = {
   title: 'Products',
@@ -20,23 +25,34 @@ interface PageProps {
   searchParams: Promise<{
     status?: string
     search?: string
+    category?: string
     page?: string
   }>
 }
 
 export default async function ProductsPage({ searchParams }: PageProps) {
   await connection()
-  const { status = 'all', search = '', page: pageParam = '1' } = await searchParams
+  const {
+    status = 'all',
+    search = '',
+    category = 'all',
+    page: pageParam = '1',
+  } = await searchParams
 
   const parsedPage = Math.max(1, parseInt(pageParam, 10) || 1)
 
   let products: AdminProductListItem[] = []
+  let categories: CategoryRow[] = []
   let totalCount = 0
 
   try {
-    const result = await fetchAdminProducts({ status, search, page: parsedPage })
+    const [result, fetchedCategories] = await Promise.all([
+      fetchAdminProducts({ status, search, category, page: parsedPage }),
+      fetchAdminCategories(),
+    ])
     products = result.products
     totalCount = result.totalCount
+    categories = fetchedCategories
   } catch (err) {
     const message =
       err instanceof Error
@@ -62,13 +78,26 @@ export default async function ProductsPage({ searchParams }: PageProps) {
   const totalPages = Math.ceil(safeTotal / ADMIN_PRODUCTS_PAGE_SIZE)
   const offset = (parsedPage - 1) * ADMIN_PRODUCTS_PAGE_SIZE
 
-  const pageUrl = (p: number) => {
+  const buildUrl = (overrides: {
+    status?: string
+    search?: string
+    category?: string
+    page?: number
+  }) => {
     const params = new URLSearchParams()
-    if (status && status !== 'all') params.set('status', status)
-    if (search.trim()) params.set('search', search.trim())
-    params.set('page', String(p))
+    const nextStatus = overrides.status ?? status
+    const nextSearch = (overrides.search ?? search).trim()
+    const nextCategory = (overrides.category ?? category).trim()
+    const nextPage = overrides.page ?? 1
+
+    if (nextStatus && nextStatus !== 'all') params.set('status', nextStatus)
+    if (nextSearch) params.set('search', nextSearch)
+    if (nextCategory && nextCategory !== 'all') params.set('category', nextCategory)
+    params.set('page', String(nextPage))
     return `/admin/products?${params.toString()}`
   }
+
+  const pageUrl = (p: number) => buildUrl({ page: p })
 
   const filterTabs = [
     { label: 'All Products', value: 'all' },
@@ -97,35 +126,41 @@ export default async function ProductsPage({ searchParams }: PageProps) {
         </Link>
       </div>
 
-      {/* Filter Toolbar: Status Tabs + Search Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-        <nav
-          aria-label="Product status filter"
-          className="flex items-center gap-1 p-1 bg-adm-surface-2 rounded-xl border border-adm-border shrink-0 overflow-x-auto"
-        >
-          {filterTabs.map((tab) => {
-            const isActive = status === tab.value || (tab.value === 'all' && !status)
-            const tabSearch = search.trim()
-              ? `&search=${encodeURIComponent(search.trim())}`
-              : ''
-            return (
-              <Link
-                key={tab.value}
-                href={`/admin/products?status=${tab.value}${tabSearch}&page=1`}
-                className={`inline-flex min-h-[36px] items-center justify-center px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'bg-adm-surface text-adm-fg border border-adm-border shadow-subtle'
-                    : 'text-adm-muted hover:text-adm-fg'
-                }`}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                {tab.label}
-              </Link>
-            )
-          })}
-        </nav>
+      {/* Filter Toolbar: Status Tabs + Category Select + Search Bar */}
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <nav
+            aria-label="Product status filter"
+            className="flex items-center gap-1 p-1 bg-adm-surface-2 rounded-xl border border-adm-border shrink-0 overflow-x-auto"
+          >
+            {filterTabs.map((tab) => {
+              const isActive = status === tab.value || (tab.value === 'all' && !status)
+              return (
+                <Link
+                  key={tab.value}
+                  href={buildUrl({ status: tab.value, page: 1 })}
+                  className={`inline-flex min-h-[36px] items-center justify-center px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-adm-surface text-adm-fg border border-adm-border shadow-subtle'
+                      : 'text-adm-muted hover:text-adm-fg'
+                  }`}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {tab.label}
+                </Link>
+              )
+            })}
+          </nav>
 
-        <search className="flex-1 max-w-md">
+          <AdminProductCategoryFilter
+            categories={categories}
+            currentCategory={category}
+            currentStatus={status}
+            currentSearch={search}
+          />
+        </div>
+
+        <search className="flex-1 lg:max-w-md">
           <form
             method="get"
             action="/admin/products"
@@ -133,6 +168,9 @@ export default async function ProductsPage({ searchParams }: PageProps) {
           >
             {status && status !== 'all' && (
               <input type="hidden" name="status" value={status} />
+            )}
+            {category && category !== 'all' && (
+              <input type="hidden" name="category" value={category} />
             )}
             <input type="hidden" name="page" value="1" />
 
@@ -157,7 +195,7 @@ export default async function ProductsPage({ searchParams }: PageProps) {
 
               {search.trim() && (
                 <Link
-                  href={`/admin/products?status=${status}&page=1`}
+                  href={buildUrl({ search: '', page: 1 })}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-adm-muted hover:text-adm-fg rounded-lg"
                   aria-label="Clear search"
                   title="Clear search"
@@ -179,8 +217,9 @@ export default async function ProductsPage({ searchParams }: PageProps) {
 
       <ProductList
         products={products}
+        categories={categories}
         totalCount={safeTotal}
-        currentFilters={{ status, search }}
+        currentFilters={{ status, search, category }}
       />
 
       {totalPages > 1 && (

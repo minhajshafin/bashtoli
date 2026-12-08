@@ -69,6 +69,7 @@ export const bulkProductSelectionSchema = z.discriminatedUnion('scope', [
     scope: z.literal('filter'),
     status: z.enum(['all', 'active', 'draft']).default('all'),
     search: z.string().max(150).optional().default(''),
+    category: z.string().max(150).optional().default(''),
     excludedIds: z
       .array(z.string().uuid('Invalid product ID'))
       .max(500)
@@ -86,8 +87,30 @@ export const bulkProductDeleteSchema = z.object({
   selection: bulkProductSelectionSchema,
 })
 
+export const bulkProductCategoryModeSchema = z.enum(['add', 'replace', 'remove'])
+
+export const bulkProductCategoriesSchema = z
+  .object({
+    selection: bulkProductSelectionSchema,
+    mode: bulkProductCategoryModeSchema,
+    categoryIds: z
+      .array(z.string().uuid('Invalid category selected'))
+      .max(50, 'Cannot assign more than 50 categories at once.')
+      .transform((ids) => Array.from(new Set(ids))),
+  })
+  .refine(
+    (data) => data.mode === 'replace' || data.categoryIds.length > 0,
+    {
+      message: 'Select at least one category.',
+      path: ['categoryIds'],
+    }
+  )
+
 export type CreateProductInput = z.infer<typeof createProductSchema>
 export type UpdateProductInput = z.infer<typeof updateProductSchema>
 export type BulkProductSelection = z.infer<typeof bulkProductSelectionSchema>
-export type BulkProductStatusInput = z.infer<typeof bulkProductStatusSchema>
-export type BulkProductDeleteInput = z.infer<typeof bulkProductDeleteSchema>
+export type BulkProductSelectionInput = z.input<typeof bulkProductSelectionSchema>
+export type BulkProductStatusInput = z.input<typeof bulkProductStatusSchema>
+export type BulkProductDeleteInput = z.input<typeof bulkProductDeleteSchema>
+export type BulkProductCategoryMode = z.infer<typeof bulkProductCategoryModeSchema>
+export type BulkProductCategoriesInput = z.input<typeof bulkProductCategoriesSchema>

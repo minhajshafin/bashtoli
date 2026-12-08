@@ -146,6 +146,24 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
     await page.getByRole('checkbox', { name: 'Select all products on this page' }).click()
     await expect(page.getByText('2 selected')).toBeVisible()
 
+    // Bulk-add Category B to both selected products and verify category filter works
+    await page.getByRole('button', { name: 'Edit Categories' }).click()
+    const categoryDialog = page.getByRole('dialog')
+    await expect(
+      categoryDialog.getByRole('heading', { name: 'Edit Categories' })
+    ).toBeVisible()
+    await categoryDialog.getByRole('checkbox', { name: new RegExp(catBName) }).check()
+    await categoryDialog.getByRole('button', { name: 'Apply to 2 products' }).click()
+    await expect(categoryDialog).toBeHidden({ timeout: 10000 })
+
+    await page.getByLabel('Filter products by category').selectOption(catBSlug)
+    await expect(page).toHaveURL(new RegExp(`category=${catBSlug}`), { timeout: 15000 })
+    await expect(page.getByText('2 selected')).toBeHidden({ timeout: 10000 })
+    await expect(page.getByText(prod1Name)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(prod2Name)).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Select all products on this page' }).click()
+    await expect(page.getByText('2 selected')).toBeVisible()
+
     // Attempt Delete while prod1 is Active -> prompts Change to Draft
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(

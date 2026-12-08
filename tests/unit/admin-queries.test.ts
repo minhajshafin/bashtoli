@@ -97,6 +97,75 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       expect(res.products[1].categories).toEqual({ id: 'c2', name: 'Pens' })
     })
 
+    it('fetchAdminProducts filters by uncategorized and by category slug via product_categories join', async () => {
+      const mockIs = vi.fn().mockResolvedValue({
+        data: [{ id: 'p-uncat', name: 'Loose Sheet', active: true, categories: null }],
+        count: 1,
+        error: null,
+      })
+      mockServerFrom.mockReturnValueOnce({
+        select: () => ({
+          order: () => ({
+            range: () => ({
+              is: mockIs,
+            }),
+          }),
+        }),
+      })
+
+      const uncatRes = await fetchAdminProducts({ category: 'uncategorized', page: 1 })
+      expect(mockIs).toHaveBeenCalledWith('category_id', null)
+      expect(uncatRes.totalCount).toBe(1)
+
+      mockServerFrom
+        // 1. resolve category slug -> id
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'c1' }, error: null }),
+            }),
+          }),
+        })
+        // 2. filtered products query via inner join
+        .mockReturnValueOnce({
+          select: () => ({
+            order: () => ({
+              range: () => ({
+                eq: vi.fn().mockResolvedValue({
+                  data: [{ id: 'p1', name: 'Notebook A5', active: true, categories: { id: 'c1', name: 'Notebooks' } }],
+                  count: 1,
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        })
+        // 3. hydrate full product_categories for page IDs
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  product_id: 'p1',
+                  category_id: 'c1',
+                  categories: { id: 'c1', name: 'Notebooks', slug: 'notebooks', sort_order: 1 },
+                },
+                {
+                  product_id: 'p1',
+                  category_id: 'c2',
+                  categories: { id: 'c2', name: 'Gift', slug: 'gift', sort_order: 2 },
+                },
+              ],
+              error: null,
+            }),
+          }),
+        })
+
+      const catRes = await fetchAdminProducts({ category: 'notebooks', page: 1 })
+      expect(catRes.totalCount).toBe(1)
+      expect(catRes.products[0].productCategories).toHaveLength(2)
+    })
+
     it('fetchAdminCategories returns sorted categories and throws on DB error', async () => {
       mockServerFrom.mockReturnValueOnce({
         select: () => ({

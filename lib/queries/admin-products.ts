@@ -38,6 +38,7 @@ export type AdminProductDetail = {
 export async function fetchAdminProducts(filters: {
   status?: string
   search?: string
+  category?: string
   page?: number
   pageSize?: number
 }): Promise<{ products: AdminProductListItem[]; totalCount: number }> {
@@ -46,6 +47,24 @@ export async function fetchAdminProducts(filters: {
   const { page = 1, pageSize = ADMIN_PRODUCTS_PAGE_SIZE } = filters
   const safePage = Math.max(1, page)
   const offset = (safePage - 1) * pageSize
+  const trimmedCategory = filters.category?.trim() || ''
+  const isUncategorized = trimmedCategory === 'uncategorized'
+  const hasCategorySlug = Boolean(
+    trimmedCategory && trimmedCategory !== 'all' && !isUncategorized
+  )
+
+  let categoryIdFilter: string | null = null
+  if (hasCategorySlug) {
+    const { data: catRow, error: catErr } = await supabase
+      .from('categories')
+      .select('id')
+      .eq('slug', trimmedCategory)
+      .maybeSingle()
+
+    if (catErr) throw catErr
+    if (!catRow) return { products: [], totalCount: 0 }
+    categoryIdFilter = catRow.id
+  }
 
   type RawAdminProductRow = ProductRow & {
     categories: CategoryRow | CategoryRow[] | null
@@ -55,9 +74,10 @@ export async function fetchAdminProducts(filters: {
   const applyCommonFilters = <T extends {
     order: (col: string, opts: { ascending: boolean }) => T
     range: (from: number, to: number) => T
-    eq: (col: string, val: boolean) => T
+    eq: (col: string, val: boolean | string) => T
     ilike: (col: string, pat: string) => T
-  }>(q: T): T => {
+    is: (col: string, val: null) => T
+  }>(q: T, useJoinTable: boolean): T => {
     let filtered = q
       .order('created_at', { ascending: false })
       .range(offset, offset + pageSize - 1)
@@ -72,15 +92,24 @@ export async function fetchAdminProducts(filters: {
       filtered = filtered.ilike('name', `%${filters.search.trim()}%`)
     }
 
+    if (isUncategorized) {
+      filtered = filtered.is('category_id', null)
+    } else if (categoryIdFilter) {
+      filtered = useJoinTable
+        ? filtered.eq('product_categories.category_id', categoryIdFilter)
+        : filtered.eq('category_id', categoryIdFilter)
+    }
+
     return filtered
   }
 
+  const selectColumns = categoryIdFilter
+    ? '*, categories:category_id(*), product_categories!inner(category_id)'
+    : '*, categories:category_id(*), product_categories(categories(*))'
+
   const initialRes = await applyCommonFilters(
-    supabase
-      .from('products')
-      .select('*, categories:category_id(*), product_categories(categories(*))', {
-        count: 'exact',
-      })
+    supabase.from('products').select(selectColumns, { count: 'exact' }),
+    Boolean(categoryIdFilter)
   )
 
   let data = initialRes.data as unknown as RawAdminProductRow[] | null
@@ -89,7 +118,8 @@ export async function fetchAdminProducts(filters: {
 
   if (isMissingProductCategoriesError(error)) {
     const fallbackRes = await applyCommonFilters(
-      supabase.from('products').select('*, categories:category_id(*)', { count: 'exact' })
+      supabase.from('products').select('*, categories:category_id(*)', { count: 'exact' }),
+      false
     )
     data = fallbackRes.data as unknown as RawAdminProductRow[] | null
     count = fallbackRes.count
@@ -98,11 +128,34 @@ export async function fetchAdminProducts(filters: {
 
   if (error) throw error
 
+  const rawRows = data ?? []
+  let linksByProductId: Map<string, JoinedProductCategoryRow[]> | undefined
+
+  if (categoryIdFilter && rawRows.length > 0) {
+    const productIds = rawRows.map((row) => row.id)
+    const { data: linkRows } = await supabase
+      .from('product_categories')
+      .select('product_id, category_id, categories(*)')
+      .in('product_id', productIds)
+
+    linksByProductId = new Map<string, JoinedProductCategoryRow[]>()
+    for (const row of linkRows ?? []) {
+      const existing = linksByProductId.get(row.product_id) ?? []
+      existing.push({
+        category_id: row.category_id,
+        categories: row.categories as unknown as CategoryRow | CategoryRow[] | null,
+      })
+      linksByProductId.set(row.product_id, existing)
+    }
+  }
+
   // Normalise the Supabase join — categories can be an object or a 1-element array
-  const products = (data ?? []).map((p) => {
+  const products = rawRows.map((p) => {
     const productCategories = normalizeProductCategories({
       categories: p.categories,
-      product_categories: p.product_categories,
+      product_categories: linksByProductId
+        ? linksByProductId.get(p.id) ?? []
+        : p.product_categories,
     })
     return {
       ...p,

@@ -10,16 +10,22 @@ import {
   Package,
   CheckCircle2,
   FileEdit,
+  FolderTree,
   Trash2,
   X,
 } from 'lucide-react'
 import { useToast } from '@/components/ui/toast'
 import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
+import { BulkCategoryDialog } from '@/components/admin/bulk-category-dialog'
 import {
   bulkDeleteProducts,
+  bulkUpdateProductCategories,
   bulkUpdateProductStatus,
 } from '@/lib/actions/product-bulk'
-import type { BulkProductSelection } from '@/lib/validations/product'
+import type {
+  BulkProductCategoryMode,
+  BulkProductSelection,
+} from '@/lib/validations/product'
 import {
   SmartStatusToggle,
   FeaturedToggle,
@@ -37,10 +43,12 @@ export type ProductWithCategory = ProductRow & {
 
 export interface ProductListProps {
   products: ProductWithCategory[]
+  categories?: CategoryRow[]
   totalCount?: number
   currentFilters?: {
     status?: string
     search?: string
+    category?: string
   }
 }
 
@@ -52,6 +60,7 @@ function normalizeStatusFilter(status?: string): 'all' | 'active' | 'draft' {
 
 export function ProductList({
   products,
+  categories = [],
   totalCount,
   currentFilters,
 }: ProductListProps) {
@@ -66,10 +75,12 @@ export function ProductList({
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set())
   const [draftOverriddenIds, setDraftOverriddenIds] = useState<Set<string>>(() => new Set())
   const [isBulkPending, setIsBulkPending] = useState(false)
+  const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false)
 
   const normalizedStatus = normalizeStatusFilter(currentFilters?.status)
   const trimmedSearch = currentFilters?.search?.trim() || ''
-  const filterKey = `${normalizedStatus}::${trimmedSearch}`
+  const trimmedCategory = currentFilters?.category?.trim() || ''
+  const filterKey = `${normalizedStatus}::${trimmedSearch}::${trimmedCategory}`
   const pageIdsSignature = products.map((p) => p.id).join(',')
 
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey)
@@ -183,11 +194,16 @@ export function ProductList({
         scope: 'filter',
         status: normalizedStatus,
         search: trimmedSearch,
+        category: trimmedCategory,
         excludedIds: Array.from(excludedIds),
       }
     }
     return { scope: 'ids', productIds: Array.from(selectedIds) }
   }
+
+  const visibleSelectedProducts = selectAllMatching
+    ? products.filter((p) => !excludedIds.has(p.id))
+    : products.filter((p) => selectedIds.has(p.id))
 
   const isRowEffectiveActive = (product: ProductWithCategory) =>
     product.active && !draftOverriddenIds.has(product.id)
@@ -282,12 +298,58 @@ export function ProductList({
     router.refresh()
   }
 
+  const handleBulkCategories = async (
+    mode: BulkProductCategoryMode,
+    categoryIds: string[]
+  ) => {
+    if (!hasAnySelection || isBulkPending) return
+
+    setIsBulkPending(true)
+    const res = await bulkUpdateProductCategories({
+      mode,
+      categoryIds,
+      selection: buildSelectionPayload(),
+    })
+    setIsBulkPending(false)
+
+    if (res.error) {
+      toast(res.error, 'error')
+      return
+    }
+
+    setIsCategoryDialogOpen(false)
+    const updatedCount = res.updatedCount ?? selectedCount
+    const suffix = updatedCount === 1 ? '' : 's'
+
+    if (mode === 'add') {
+      toast(`Added categories to ${updatedCount} product${suffix}.`, 'success')
+    } else if (mode === 'remove') {
+      toast(`Removed categories from ${updatedCount} product${suffix}.`, 'success')
+    } else if (categoryIds.length === 0) {
+      toast(`Cleared categories on ${updatedCount} product${suffix}.`, 'success')
+    } else {
+      toast(`Updated categories for ${updatedCount} product${suffix}.`, 'success')
+    }
+
+    const activeCategoryRow = categories.find((c) => c.slug === trimmedCategory)
+    const categoryLeavesCurrentFilter =
+      (trimmedCategory === 'uncategorized' &&
+        (mode === 'add' || (mode === 'replace' && categoryIds.length > 0))) ||
+      (Boolean(activeCategoryRow) &&
+        ((mode === 'replace' && !categoryIds.includes(activeCategoryRow!.id)) ||
+          (mode === 'remove' && categoryIds.includes(activeCategoryRow!.id))))
+
+    if (categoryLeavesCurrentFilter) {
+      clearSelection()
+    }
+
+    router.refresh()
+  }
+
   const handleBulkDelete = async () => {
     if (!hasAnySelection || isBulkPending) return
 
-    const visibleSelected = selectAllMatching
-      ? products.filter((p) => !excludedIds.has(p.id))
-      : products.filter((p) => selectedIds.has(p.id))
+    const visibleSelected = visibleSelectedProducts
     const visibleActive = visibleSelected.filter(isRowEffectiveActive)
 
     if (visibleActive.length > 0) {
@@ -464,6 +526,16 @@ export function ProductList({
             aria-label="Bulk product actions"
             className="flex flex-wrap items-center gap-2"
           >
+            <button
+              type="button"
+              disabled={isBulkPending}
+              onClick={() => setIsCategoryDialogOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-adm-accent-border bg-adm-accent-tint/60 px-3.5 py-2 text-xs font-semibold text-adm-accent-text transition-colors hover:bg-adm-accent-tint disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <FolderTree className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit Categories
+            </button>
+
             <button
               type="button"
               disabled={isBulkPending}
@@ -699,6 +771,16 @@ export function ProductList({
           </tbody>
         </table>
       </div>
+
+      <BulkCategoryDialog
+        isOpen={isCategoryDialogOpen}
+        categories={categories}
+        selectedCount={selectedCount}
+        selectedProductsPreview={visibleSelectedProducts}
+        isPending={isBulkPending}
+        onClose={() => setIsCategoryDialogOpen(false)}
+        onApply={handleBulkCategories}
+      />
     </div>
   )
 }

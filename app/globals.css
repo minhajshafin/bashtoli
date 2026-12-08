@@ -1171,6 +1171,11 @@ dialog.admin-drawer-dialog {
     transition-behavior: allow-discrete;
   }
 
+  dialog.admin-dialog.admin-dialog-wide {
+    width: min(32rem, calc(100vw - 2rem));
+    max-width: min(32rem, calc(100vw - 2rem));
+  }
+
   /* Native <dialog> Mobile Navigation Drawer */
   dialog.admin-drawer-dialog {
     inset: 0;

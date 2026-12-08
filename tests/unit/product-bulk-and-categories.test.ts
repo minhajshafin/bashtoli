@@ -31,7 +31,11 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { createProduct, updateProduct } from '@/lib/actions/products'
-import { bulkDeleteProducts, bulkUpdateProductStatus } from '@/lib/actions/product-bulk'
+import {
+  bulkDeleteProducts,
+  bulkUpdateProductCategories,
+  bulkUpdateProductStatus,
+} from '@/lib/actions/product-bulk'
 import { deleteCategory } from '@/lib/actions/categories'
 
 const PROD_1 = '11111111-1111-4111-8111-111111111111'
@@ -310,6 +314,203 @@ describe('Multi-category & Bulk Catalog Actions', () => {
       expect(mockRemove).toHaveBeenCalledWith(['p2/main.jpg'])
       expect(mockVariantsIn).toHaveBeenCalledWith('product_id', [PROD_2])
       expect(mockProductsIn).toHaveBeenCalledWith('id', [PROD_2])
+    })
+  })
+
+  describe('bulkUpdateProductCategories', () => {
+    it('rejects customer users cleanly', async () => {
+      mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'cust-1' } } })
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'customer' } }),
+          }),
+        }),
+      })
+
+      const res = await bulkUpdateProductCategories({
+        mode: 'add',
+        categoryIds: [CAT_1],
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(res.error).toBe('Unauthorized: Staff or admin access required.')
+    })
+
+    it('rejects empty categoryIds in add and remove modes', async () => {
+      const addRes = await bulkUpdateProductCategories({
+        mode: 'add',
+        categoryIds: [],
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(addRes.error).toBe('Select at least one category.')
+
+      const removeRes = await bulkUpdateProductCategories({
+        mode: 'remove',
+        categoryIds: [],
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(removeRes.error).toBe('Select at least one category.')
+    })
+
+    it('adds categories and backfills primary category_id only when missing', async () => {
+      mockStaffAuth()
+
+      const mockUpsert = vi.fn().mockResolvedValue({ error: null })
+      const mockPrimaryUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockPrimaryUpdate = vi.fn(() => ({ in: mockPrimaryUpdateIn }))
+
+      mockFrom
+        // 1. verify categories exist
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ id: CAT_2 }],
+              error: null,
+            }),
+          }),
+        })
+        // 2. resolve targets (PROD_1 already has CAT_1, PROD_2 has null)
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { id: PROD_1, name: 'P1', slug: 'p1', active: true, category_id: CAT_1 },
+                { id: PROD_2, name: 'P2', slug: 'p2', active: true, category_id: null },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 3. upsert product_categories
+        .mockReturnValueOnce({ upsert: mockUpsert })
+        // 4. backfill primary category_id on PROD_2 only
+        .mockReturnValueOnce({ update: mockPrimaryUpdate })
+
+      const res = await bulkUpdateProductCategories({
+        mode: 'add',
+        categoryIds: [CAT_2],
+        selection: { scope: 'ids', productIds: [PROD_1, PROD_2] },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 2 })
+      expect(mockUpsert).toHaveBeenCalledWith(
+        [
+          { product_id: PROD_1, category_id: CAT_2 },
+          { product_id: PROD_2, category_id: CAT_2 },
+        ],
+        { onConflict: 'product_id,category_id', ignoreDuplicates: true }
+      )
+      expect(mockPrimaryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ category_id: CAT_2 })
+      )
+      expect(mockPrimaryUpdateIn).toHaveBeenCalledWith('id', [PROD_2])
+    })
+
+    it('replaces categories by upserting desired links, pruning stale ones, and setting primary category_id', async () => {
+      mockStaffAuth()
+
+      const mockUpsert = vi.fn().mockResolvedValue({ error: null })
+      const mockCleanupSecondIn = vi.fn().mockResolvedValue({ error: null })
+      const mockCleanupFirstIn = vi.fn(() => ({ in: mockCleanupSecondIn }))
+      const mockPrimaryUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockPrimaryUpdate = vi.fn(() => ({ in: mockPrimaryUpdateIn }))
+
+      mockFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({ data: [{ id: CAT_2 }], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ id: PROD_1, name: 'P1', slug: 'p1', active: true, category_id: CAT_1 }],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({ upsert: mockUpsert })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ category_id: CAT_1 }, { category_id: CAT_2 }],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({ in: mockCleanupFirstIn }),
+        })
+        .mockReturnValueOnce({ update: mockPrimaryUpdate })
+
+      const res = await bulkUpdateProductCategories({
+        mode: 'replace',
+        categoryIds: [CAT_2],
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 1 })
+      expect(mockCleanupFirstIn).toHaveBeenCalledWith('product_id', [PROD_1])
+      expect(mockCleanupSecondIn).toHaveBeenCalledWith('category_id', [CAT_1])
+      expect(mockPrimaryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ category_id: CAT_2 })
+      )
+      expect(mockPrimaryUpdateIn).toHaveBeenCalledWith('id', [PROD_1])
+    })
+
+    it('removes categories and promotes next remaining category as primary category_id', async () => {
+      mockStaffAuth()
+
+      const mockDeleteSecondIn = vi.fn().mockResolvedValue({ error: null })
+      const mockDeleteFirstIn = vi.fn(() => ({ in: mockDeleteSecondIn }))
+      const mockPrimaryUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockPrimaryUpdate = vi.fn(() => ({ in: mockPrimaryUpdateIn }))
+
+      mockFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({ data: [{ id: CAT_1 }], error: null }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ id: PROD_1, name: 'P1', slug: 'p1', active: true, category_id: CAT_1 }],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          delete: () => ({ in: mockDeleteFirstIn }),
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  product_id: PROD_1,
+                  category_id: CAT_2,
+                  categories: { id: CAT_2, sort_order: 2, name: 'Gift & Craft' },
+                },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({ update: mockPrimaryUpdate })
+
+      const res = await bulkUpdateProductCategories({
+        mode: 'remove',
+        categoryIds: [CAT_1],
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 1 })
+      expect(mockDeleteFirstIn).toHaveBeenCalledWith('product_id', [PROD_1])
+      expect(mockDeleteSecondIn).toHaveBeenCalledWith('category_id', [CAT_1])
+      expect(mockPrimaryUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ category_id: CAT_2 })
+      )
     })
   })
 
