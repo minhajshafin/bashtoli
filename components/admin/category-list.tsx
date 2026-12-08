@@ -87,15 +87,18 @@ export function CategoryList({
                   </td>
 
                   <td data-label="Products" className="px-6 py-3.5 text-center">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold border ${
+                    <Link
+                      href={`/admin/products?category=${encodeURIComponent(cat.slug)}`}
+                      aria-label={`View ${productCount} ${productCount === 1 ? 'product' : 'products'} in ${cat.name}`}
+                      title={`View products in ${cat.name}`}
+                      className={`inline-flex min-h-[36px] items-center rounded-full px-3 py-1 font-mono text-[11px] font-semibold border transition-colors ${
                         productCount > 0
-                          ? 'bg-adm-info-bg text-adm-info border-adm-info-border'
-                          : 'bg-adm-surface-2 text-adm-muted border-adm-border'
+                          ? 'bg-adm-info-bg text-adm-info border-adm-info-border hover:brightness-95'
+                          : 'bg-adm-surface-2 text-adm-muted border-adm-border hover:text-adm-fg hover:border-adm-input-border'
                       }`}
                     >
                       {productCount} {productCount === 1 ? 'item' : 'items'}
-                    </span>
+                    </Link>
                   </td>
 
                   <td data-label="Actions" className="px-6 py-3.5 text-right">

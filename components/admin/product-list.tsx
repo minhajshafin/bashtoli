@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
   Edit2,
@@ -11,6 +12,8 @@ import {
   CheckCircle2,
   FileEdit,
   FolderTree,
+  Star,
+  StarOff,
   Trash2,
   X,
 } from 'lucide-react'
@@ -20,6 +23,7 @@ import { BulkCategoryDialog } from '@/components/admin/bulk-category-dialog'
 import {
   bulkDeleteProducts,
   bulkUpdateProductCategories,
+  bulkUpdateProductFeatured,
   bulkUpdateProductStatus,
 } from '@/lib/actions/product-bulk'
 import type {
@@ -44,6 +48,7 @@ export type ProductWithCategory = ProductRow & {
 export interface ProductListProps {
   products: ProductWithCategory[]
   categories?: CategoryRow[]
+  thumbnails?: Record<string, { url: string; alt_text: string | null }>
   totalCount?: number
   currentFilters?: {
     status?: string
@@ -61,6 +66,7 @@ function normalizeStatusFilter(status?: string): 'all' | 'active' | 'draft' {
 export function ProductList({
   products,
   categories = [],
+  thumbnails = {},
   totalCount,
   currentFilters,
 }: ProductListProps) {
@@ -68,12 +74,15 @@ export function ProductList({
   const { toast } = useToast()
   const confirm = useAdminConfirm()
   const selectAllRef = useRef<HTMLInputElement>(null)
+  const lastInteractedIndexRef = useRef<number | null>(null)
+  const shiftKeyRef = useRef(false)
 
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [selectAllMatching, setSelectAllMatching] = useState(false)
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set())
   const [draftOverriddenIds, setDraftOverriddenIds] = useState<Set<string>>(() => new Set())
+  const [featuredOverrides, setFeaturedOverrides] = useState<Map<string, boolean>>(() => new Map())
   const [isBulkPending, setIsBulkPending] = useState(false)
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false)
 
@@ -90,12 +99,14 @@ export function ProductList({
     setSelectAllMatching(false)
     setExcludedIds(new Set())
     setDraftOverriddenIds(new Set())
+    setFeaturedOverrides(new Map())
   }
 
   const [prevPageIdsSignature, setPrevPageIdsSignature] = useState(pageIdsSignature)
   if (prevPageIdsSignature !== pageIdsSignature) {
     setPrevPageIdsSignature(pageIdsSignature)
     setDraftOverriddenIds(new Set())
+    setFeaturedOverrides(new Map())
     if (!selectAllMatching) {
       const currentIdSet = new Set(products.map((p) => p.id))
       setSelectedIds((prev) => {
@@ -107,6 +118,10 @@ export function ProductList({
       })
     }
   }
+
+  useEffect(() => {
+    lastInteractedIndexRef.current = null
+  }, [filterKey, pageIdsSignature])
 
   const effectiveTotalCount = Math.max(totalCount ?? products.length, products.length)
   const selectedOnPageCount = selectAllMatching
@@ -145,6 +160,7 @@ export function ProductList({
   }
 
   const toggleSelectAllOnPage = () => {
+    lastInteractedIndexRef.current = null
     if (allPageSelected || selectAllMatching) {
       setSelectedIds(new Set())
       setSelectAllMatching(false)
@@ -154,7 +170,48 @@ export function ProductList({
     setSelectedIds(new Set(products.map((p) => p.id)))
   }
 
-  const toggleRowSelection = (id: string) => {
+  const toggleRowSelection = (id: string, rowIndex: number, isShiftClick: boolean) => {
+    const anchorIndex = lastInteractedIndexRef.current
+    if (
+      isShiftClick &&
+      anchorIndex !== null &&
+      anchorIndex >= 0 &&
+      anchorIndex < products.length
+    ) {
+      const start = Math.min(anchorIndex, rowIndex)
+      const end = Math.max(anchorIndex, rowIndex)
+      const rangeIds = products.slice(start, end + 1).map((p) => p.id)
+      const currentChecked = selectAllMatching
+        ? !excludedIds.has(id)
+        : selectedIds.has(id)
+      const targetChecked = !currentChecked
+
+      if (selectAllMatching) {
+        setExcludedIds((prev) => {
+          const next = new Set(prev)
+          for (const rangeId of rangeIds) {
+            if (targetChecked) next.delete(rangeId)
+            else next.add(rangeId)
+          }
+          return next
+        })
+      } else {
+        setSelectedIds((prev) => {
+          const next = new Set(prev)
+          for (const rangeId of rangeIds) {
+            if (targetChecked) next.add(rangeId)
+            else next.delete(rangeId)
+          }
+          return next
+        })
+      }
+
+      lastInteractedIndexRef.current = rowIndex
+      return
+    }
+
+    lastInteractedIndexRef.current = rowIndex
+
     if (selectAllMatching) {
       setExcludedIds((prev) => {
         const next = new Set(prev)
@@ -180,6 +237,7 @@ export function ProductList({
   }
 
   const clearSelection = () => {
+    lastInteractedIndexRef.current = null
     setSelectedIds(new Set())
     setSelectAllMatching(false)
     setExcludedIds(new Set())
@@ -293,6 +351,41 @@ export function ProductList({
 
     toast(
       `Updated ${updatedCount} product${updatedCount === 1 ? '' : 's'} to ${active ? 'Active' : 'Draft'}.`,
+      'success'
+    )
+    router.refresh()
+  }
+
+  const handleBulkFeatured = async (featured: boolean) => {
+    if (!hasAnySelection || isBulkPending) return
+
+    setIsBulkPending(true)
+    const res = await bulkUpdateProductFeatured({
+      featured,
+      selection: buildSelectionPayload(),
+    })
+    setIsBulkPending(false)
+
+    if (res.error) {
+      toast(res.error, 'error')
+      return
+    }
+
+    const updatedCount = res.updatedCount ?? selectedCount
+    const affectedPageIds = selectAllMatching
+      ? products.filter((p) => !excludedIds.has(p.id)).map((p) => p.id)
+      : Array.from(selectedIds)
+
+    setFeaturedOverrides((prev) => {
+      const next = new Map(prev)
+      for (const id of affectedPageIds) {
+        next.set(id, featured)
+      }
+      return next
+    })
+
+    toast(
+      `${featured ? 'Featured' : 'Unfeatured'} ${updatedCount} product${updatedCount === 1 ? '' : 's'}.`,
       'success'
     )
     router.refresh()
@@ -466,9 +559,9 @@ export function ProductList({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-adm-border bg-adm-surface shadow-subtle">
-      {/* Selection & Bulk Action Toolbar (visible on both desktop and mobile viewports) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-adm-border bg-adm-surface-2/60 px-4 sm:px-6 py-2.5">
+    <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-adm-border bg-adm-surface shadow-subtle">
+      {/* Selection & Bulk Action Toolbar (pinned above the scrolling products list) */}
+      <div className="sticky top-0 z-20 shrink-0 flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-adm-border bg-adm-surface-2/95 backdrop-blur-md px-4 sm:px-6 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer text-xs font-semibold text-adm-fg select-none">
             <input
@@ -559,6 +652,26 @@ export function ProductList({
             <button
               type="button"
               disabled={isBulkPending}
+              onClick={() => handleBulkFeatured(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-adm-warning-border bg-adm-warning-bg px-3.5 py-2 text-xs font-semibold text-adm-warning transition-colors hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Star className="h-3.5 w-3.5" aria-hidden="true" />
+              Feature
+            </button>
+
+            <button
+              type="button"
+              disabled={isBulkPending}
+              onClick={() => handleBulkFeatured(false)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-3.5 py-2 text-xs font-semibold text-adm-fg transition-colors hover:bg-adm-surface-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <StarOff className="h-3.5 w-3.5" aria-hidden="true" />
+              Unfeature
+            </button>
+
+            <button
+              type="button"
+              disabled={isBulkPending}
               onClick={handleBulkDelete}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-adm-danger-border bg-adm-danger-bg px-3.5 py-2 text-xs font-semibold text-adm-danger transition-colors hover:bg-adm-danger hover:text-adm-danger-fg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
@@ -584,14 +697,14 @@ export function ProductList({
         tabIndex={0}
         role="region"
         aria-labelledby="products-table-caption"
-        className="admin-table-region"
+        className="admin-table-region admin-products-table-region min-h-0 flex-1 rounded-b-2xl"
       >
         <table className="admin-responsive-table w-full text-sm text-adm-fg-2">
           <caption id="products-table-caption" className="sr-only">
             Store catalog products
           </caption>
-          <thead>
-            <tr className="border-b border-adm-border bg-adm-surface-2/70 text-left text-xs font-medium text-adm-muted">
+          <thead className="sticky top-0 z-10 bg-adm-surface-2">
+            <tr className="border-b border-adm-border text-left text-xs font-medium text-adm-muted">
               <th scope="col" className="w-12 pl-4 sm:pl-6 pr-2 py-3">
                 <span className="sr-only">Select</span>
               </th>
@@ -617,11 +730,14 @@ export function ProductList({
           </thead>
 
           <tbody className="divide-y divide-adm-border bg-adm-surface">
-            {products.map((product) => {
+            {products.map((product, rowIndex) => {
               const rowChecked = selectAllMatching
                 ? !excludedIds.has(product.id)
                 : selectedIds.has(product.id)
               const effectivelyActive = isRowEffectiveActive(product)
+              const effectivelyFeatured =
+                featuredOverrides.get(product.id) ?? product.featured
+              const thumbnail = thumbnails[product.id]
               const assignedCategories =
                 product.productCategories?.length
                   ? product.productCategories
@@ -643,7 +759,14 @@ export function ProductList({
                       <input
                         type="checkbox"
                         checked={rowChecked}
-                        onChange={() => toggleRowSelection(product.id)}
+                        onClick={(e) => {
+                          shiftKeyRef.current = e.shiftKey
+                        }}
+                        onChange={() => {
+                          const isShift = shiftKeyRef.current
+                          shiftKeyRef.current = false
+                          toggleRowSelection(product.id, rowIndex, isShift)
+                        }}
                         aria-label={`Select ${product.name}`}
                         className="h-4 w-4 rounded border-adm-input-border accent-adm-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-2"
                       />
@@ -652,8 +775,19 @@ export function ProductList({
 
                   <th scope="row" className="px-4 sm:px-6 py-3.5 font-medium text-adm-fg text-left">
                     <div className="flex items-center gap-3.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-adm-surface-2 border border-adm-border text-adm-muted">
-                        <Package className="h-4 w-4" aria-hidden="true" />
+                      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-adm-surface-2 border border-adm-border text-adm-muted">
+                        {thumbnail ? (
+                          <Image
+                            src={thumbnail.url}
+                            alt={thumbnail.alt_text || product.name}
+                            fill
+                            sizes="36px"
+                            unoptimized
+                            className="object-cover"
+                          />
+                        ) : (
+                          <Package className="h-4 w-4" aria-hidden="true" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-adm-fg text-sm">
@@ -735,7 +869,7 @@ export function ProductList({
                       <FeaturedToggle
                         id={product.id}
                         name={product.name}
-                        featured={product.featured}
+                        featured={effectivelyFeatured}
                       />
                     </div>
                   </td>

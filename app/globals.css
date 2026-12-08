@@ -1300,6 +1300,19 @@ dialog.admin-drawer-dialog[open]:where(:not([data-closing])) {
   overflow-x: auto;
 }
 
+@media (min-width: 768px) and (min-height: 540px) {
+  .admin-products-workspace {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 6.5rem);
+  }
+
+  .admin-products-table-region {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
 @container admin-table (width < 640px) {
   .admin-responsive-table,
   .admin-responsive-table tbody,

@@ -8,6 +8,7 @@ const mockToggleProductActive = vi.fn()
 const mockToggleProductFeatured = vi.fn()
 const mockDeleteProduct = vi.fn()
 const mockBulkUpdateProductStatus = vi.fn()
+const mockBulkUpdateProductFeatured = vi.fn()
 const mockBulkUpdateProductCategories = vi.fn()
 const mockBulkDeleteProducts = vi.fn()
 const mockUpdateVariantsBulk = vi.fn()
@@ -66,6 +67,8 @@ vi.mock('@/lib/actions/product-delete', () => ({
 
 vi.mock('@/lib/actions/product-bulk', () => ({
   bulkUpdateProductStatus: (...args: unknown[]) => mockBulkUpdateProductStatus(...args),
+  bulkUpdateProductFeatured: (...args: unknown[]) =>
+    mockBulkUpdateProductFeatured(...args),
   bulkUpdateProductCategories: (...args: unknown[]) =>
     mockBulkUpdateProductCategories(...args),
   bulkDeleteProducts: (...args: unknown[]) => mockBulkDeleteProducts(...args),
@@ -92,6 +95,7 @@ import { AdminConfirmDialogProvider } from '@/components/admin/admin-confirm-dia
 import { DeleteProductButton } from '@/components/admin/product-row-controls'
 import { ProductList, type ProductWithCategory } from '@/components/admin/product-list'
 import { AdminProductCategoryFilter } from '@/components/admin/admin-product-category-filter'
+import { CategoryList } from '@/components/admin/category-list'
 import { ProductSidebarCards } from '@/components/admin/product-sidebar-cards'
 import { ProductStudioHeader } from '@/components/admin/product-studio-header'
 import { VariantTable } from '@/components/admin/variant-table'
@@ -357,6 +361,81 @@ describe('Admin Products Multi-Category & Bulk Selection UI', () => {
     expect(mockRouterPush).toHaveBeenCalledWith(
       '/admin/products?status=active&search=journal&category=notebooks&page=1'
     )
+  })
+
+  it('ProductList renders thumbnails, supports Shift-click range selection, and runs bulk Feature/Unfeature', async () => {
+    mockBulkUpdateProductFeatured.mockResolvedValueOnce({ error: null, updatedCount: 3 })
+
+    const thirdProduct: ProductWithCategory = {
+      ...SAMPLE_PRODUCTS[1],
+      id: '33333333-3333-4333-8333-333333333333',
+      name: 'Third Brass Ruler',
+      slug: 'third-brass-ruler',
+    }
+
+    renderWithProviders(
+      <ProductList
+        products={[SAMPLE_PRODUCTS[0], SAMPLE_PRODUCTS[1], thirdProduct]}
+        categories={[CAT_NOTEBOOKS, CAT_GIFT]}
+        thumbnails={{
+          [SAMPLE_PRODUCTS[0].id]: {
+            url: 'https://example.com/journal.jpg',
+            alt_text: 'Journal cover',
+          },
+        }}
+        totalCount={3}
+        currentFilters={{ status: 'all', search: '', category: 'all' }}
+      />
+    )
+
+    expect(screen.getByAltText('Journal cover')).toHaveAttribute(
+      'src',
+      'https://example.com/journal.jpg'
+    )
+
+    // Click row 0, then Shift+click row 2 -> selects rows 0, 1, and 2
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Active Multi Journal' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Third Brass Ruler' }), {
+      shiftKey: true,
+    })
+    expect(screen.getByText('3 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Feature$/ }))
+
+    await waitFor(() => {
+      expect(mockBulkUpdateProductFeatured).toHaveBeenCalledWith({
+        featured: true,
+        selection: {
+          scope: 'ids',
+          productIds: [
+            SAMPLE_PRODUCTS[0].id,
+            SAMPLE_PRODUCTS[1].id,
+            thirdProduct.id,
+          ],
+        },
+      })
+    })
+    expect(
+      screen.getByRole('switch', { name: 'Toggle Active Multi Journal featured' })
+    ).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('CategoryList links each category item count to filtered admin products', () => {
+    renderWithProviders(
+      <CategoryList
+        categories={[
+          { ...CAT_NOTEBOOKS, products: [{ count: 5 }] },
+          { ...CAT_GIFT, products: [{ count: 0 }] },
+        ]}
+      />
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'View 5 products in Notebooks' })
+    ).toHaveAttribute('href', '/admin/products?category=notebooks')
+    expect(
+      screen.getByRole('link', { name: 'View 0 products in Gift & Craft' })
+    ).toHaveAttribute('href', '/admin/products?category=gift-craft')
   })
 
   it('ProductStudioHeader shows live title, Preview link instead of View Store, and unified Save button', () => {

@@ -24,6 +24,7 @@ vi.mock('next/navigation', () => ({
 
 import {
   fetchAdminProducts,
+  fetchAdminProductThumbnails,
   fetchAdminCategories,
   fetchAdminProductDetail,
   ADMIN_PRODUCTS_PAGE_SIZE,
@@ -164,6 +165,41 @@ describe('Admin server queries (products, dashboard, hero slides, collage)', () 
       const catRes = await fetchAdminProducts({ category: 'notebooks', page: 1 })
       expect(catRes.totalCount).toBe(1)
       expect(catRes.products[0].productCategories).toHaveLength(2)
+    })
+
+    it('fetchAdminProductThumbnails returns lowest sort_order image per product and handles empty/error cleanly', async () => {
+      expect(await fetchAdminProductThumbnails([])).toEqual({})
+      expect(mockServerFrom).not.toHaveBeenCalled()
+
+      mockServerFrom.mockReturnValueOnce({
+        select: () => ({
+          in: () => ({
+            order: vi.fn().mockResolvedValue({
+              data: [
+                { product_id: 'p1', url: 'https://img/p1-first.jpg', alt_text: 'Primary', sort_order: 0 },
+                { product_id: 'p1', url: 'https://img/p1-second.jpg', alt_text: 'Secondary', sort_order: 1 },
+                { product_id: 'p2', url: 'https://img/p2.jpg', alt_text: null, sort_order: 0 },
+              ],
+              error: null,
+            }),
+          }),
+        }),
+      })
+
+      const thumbs = await fetchAdminProductThumbnails(['p1', 'p2', 'p1'])
+      expect(thumbs).toEqual({
+        p1: { url: 'https://img/p1-first.jpg', alt_text: 'Primary' },
+        p2: { url: 'https://img/p2.jpg', alt_text: null },
+      })
+
+      mockServerFrom.mockReturnValueOnce({
+        select: () => ({
+          in: () => ({
+            order: vi.fn().mockResolvedValue({ data: null, error: { message: 'db error' } }),
+          }),
+        }),
+      })
+      expect(await fetchAdminProductThumbnails(['p1'])).toEqual({})
     })
 
     it('fetchAdminCategories returns sorted categories and throws on DB error', async () => {

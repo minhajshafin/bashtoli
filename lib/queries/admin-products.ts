@@ -167,6 +167,42 @@ export async function fetchAdminProducts(filters: {
   return { products, totalCount: count ?? 0 }
 }
 
+export type AdminProductThumbnail = {
+  url: string
+  alt_text: string | null
+}
+
+/**
+ * Fetches the primary (lowest sort_order) thumbnail for each product ID.
+ * Returns a plain map keyed by product ID, falling back to an empty object on error.
+ */
+export async function fetchAdminProductThumbnails(
+  productIds: string[]
+): Promise<Record<string, AdminProductThumbnail>> {
+  const uniqueIds = Array.from(new Set(productIds))
+  if (uniqueIds.length === 0) return {}
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('product_images')
+    .select('product_id, url, alt_text, sort_order')
+    .in('product_id', uniqueIds)
+    .order('sort_order', { ascending: true })
+
+  if (error || !data) return {}
+
+  const thumbnails: Record<string, AdminProductThumbnail> = {}
+  for (const row of data) {
+    if (!thumbnails[row.product_id]) {
+      thumbnails[row.product_id] = {
+        url: row.url,
+        alt_text: row.alt_text,
+      }
+    }
+  }
+  return thumbnails
+}
+
 /**
  * Fetches all categories sorted by sort_order then name.
  * Wrapped in React cache() so multiple server components in the same request

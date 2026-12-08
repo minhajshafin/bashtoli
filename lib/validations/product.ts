@@ -83,6 +83,11 @@ export const bulkProductStatusSchema = z.object({
   active: z.boolean(),
 })
 
+export const bulkProductFeaturedSchema = z.object({
+  selection: bulkProductSelectionSchema,
+  featured: z.boolean(),
+})
+
 export const bulkProductDeleteSchema = z.object({
   selection: bulkProductSelectionSchema,
 })
@@ -111,6 +116,7 @@ export type UpdateProductInput = z.infer<typeof updateProductSchema>
 export type BulkProductSelection = z.infer<typeof bulkProductSelectionSchema>
 export type BulkProductSelectionInput = z.input<typeof bulkProductSelectionSchema>
 export type BulkProductStatusInput = z.input<typeof bulkProductStatusSchema>
+export type BulkProductFeaturedInput = z.input<typeof bulkProductFeaturedSchema>
 export type BulkProductDeleteInput = z.input<typeof bulkProductDeleteSchema>
 export type BulkProductCategoryMode = z.infer<typeof bulkProductCategoryModeSchema>
 export type BulkProductCategoriesInput = z.input<typeof bulkProductCategoriesSchema>

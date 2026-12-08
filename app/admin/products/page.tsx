@@ -5,8 +5,10 @@ import { Plus, Search, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   fetchAdminCategories,
   fetchAdminProducts,
+  fetchAdminProductThumbnails,
   ADMIN_PRODUCTS_PAGE_SIZE,
   type AdminProductListItem,
+  type AdminProductThumbnail,
 } from '@/lib/queries/admin-products'
 import { ProductList } from '@/components/admin/product-list'
 import { AdminProductCategoryFilter } from '@/components/admin/admin-product-category-filter'
@@ -43,6 +45,7 @@ export default async function ProductsPage({ searchParams }: PageProps) {
 
   let products: AdminProductListItem[] = []
   let categories: CategoryRow[] = []
+  let thumbnails: Record<string, AdminProductThumbnail> = {}
   let totalCount = 0
 
   try {
@@ -53,6 +56,7 @@ export default async function ProductsPage({ searchParams }: PageProps) {
     products = result.products
     totalCount = result.totalCount
     categories = fetchedCategories
+    thumbnails = await fetchAdminProductThumbnails(products.map((p) => p.id))
   } catch (err) {
     const message =
       err instanceof Error
@@ -106,9 +110,9 @@ export default async function ProductsPage({ searchParams }: PageProps) {
   ]
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="admin-products-workspace flex flex-col gap-5 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-5 border-b border-adm-border">
+      <div className="shrink-0 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-adm-border">
         <div className="flex items-center gap-3">
           <h1 className="admin-page-title text-adm-fg">Products</h1>
           <span className="rounded-full bg-adm-surface-2 border border-adm-border px-2.5 py-0.5 font-mono text-xs font-semibold text-adm-muted">
@@ -127,7 +131,7 @@ export default async function ProductsPage({ searchParams }: PageProps) {
       </div>
 
       {/* Filter Toolbar: Status Tabs + Category Select + Search Bar */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+      <div className="shrink-0 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <nav
             aria-label="Product status filter"
@@ -218,12 +222,13 @@ export default async function ProductsPage({ searchParams }: PageProps) {
       <ProductList
         products={products}
         categories={categories}
+        thumbnails={thumbnails}
         totalCount={safeTotal}
         currentFilters={{ status, search, category }}
       />
 
       {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-adm-border pt-4">
+        <div className="shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-adm-border pt-4">
           <p className="font-mono text-xs text-adm-muted">
             Showing{' '}
             <span className="font-semibold text-adm-fg">

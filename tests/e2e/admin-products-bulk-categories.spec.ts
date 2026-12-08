@@ -129,7 +129,35 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
       })
     }
 
-    // 4. Open /admin/products filtered to this run at mobile 360px to check responsive toolbar
+    // 4. Open /admin/products unfiltered at desktop 1280x600 to verify pinned top bar & internal table scroll
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await page.goto('/admin/products')
+    await expect(
+      page.getByRole('heading', { name: 'Products', level: 1 })
+    ).toBeVisible({ timeout: 15000 })
+    const tableScrollMetrics = await page.evaluate(() => {
+      const region = document.querySelector('.admin-products-table-region') as HTMLElement | null
+      if (!region) return null
+      if (region.scrollHeight > region.clientHeight) {
+        region.scrollTop = 180
+      }
+      return {
+        canScroll: region.scrollHeight > region.clientHeight,
+        scrolledTop: region.scrollTop,
+        mainScrollTop: document.querySelector('#admin-main-content')?.scrollTop ?? 0,
+      }
+    })
+    expect(tableScrollMetrics).not.toBeNull()
+    if (tableScrollMetrics?.canScroll) {
+      expect(tableScrollMetrics.scrolledTop).toBeGreaterThan(0)
+      expect(tableScrollMetrics.mainScrollTop).toBe(0)
+      const selectAllBox = await page
+        .getByRole('checkbox', { name: 'Select all products on this page' })
+        .boundingBox()
+      expect(selectAllBox?.y ?? -1).toBeGreaterThan(0)
+    }
+
+    // Open /admin/products filtered to this run at mobile 360px to check responsive toolbar
     await page.setViewportSize({ width: 360, height: 800 })
     await page.goto(`/admin/products?search=${encodeURIComponent(String(ts))}`)
     await expect(page.getByText(prod1Name)).toBeVisible({ timeout: 15000 })
@@ -161,8 +189,31 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
     await expect(page.getByText('2 selected')).toBeHidden({ timeout: 10000 })
     await expect(page.getByText(prod1Name)).toBeVisible({ timeout: 15000 })
     await expect(page.getByText(prod2Name)).toBeVisible()
-    await page.getByRole('checkbox', { name: 'Select all products on this page' }).click()
+
+    // Verify clickable category item count on /admin/categories navigates back to filtered products
+    await page.goto('/admin/categories')
+    await expect(
+      page.getByRole('link', { name: `View 2 products in ${catBName}` })
+    ).toBeVisible({ timeout: 15000 })
+    await page.getByRole('link', { name: `View 2 products in ${catBName}` }).click()
+    await expect(page).toHaveURL(new RegExp(`category=${catBSlug}`), { timeout: 15000 })
+    await expect(page.getByText(prod1Name)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(prod2Name)).toBeVisible()
+
+    // Select both via Shift-click range selection and test bulk Feature
+    await page.getByRole('checkbox', { name: `Select ${prod1Name}` }).click()
+    await page
+      .getByRole('checkbox', { name: `Select ${prod2Name}` })
+      .click({ modifiers: ['Shift'] })
     await expect(page.getByText('2 selected')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Feature', exact: true }).click()
+    await expect(
+      page.getByRole('switch', { name: `Toggle ${prod1Name} featured` })
+    ).toHaveAttribute('aria-checked', 'true', { timeout: 10000 })
+    await expect(
+      page.getByRole('switch', { name: `Toggle ${prod2Name} featured` })
+    ).toHaveAttribute('aria-checked', 'true', { timeout: 10000 })
 
     // Attempt Delete while prod1 is Active -> prompts Change to Draft
     await page.getByRole('button', { name: 'Delete', exact: true }).click()

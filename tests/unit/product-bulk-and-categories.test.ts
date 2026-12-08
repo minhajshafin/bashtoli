@@ -34,6 +34,7 @@ import { createProduct, updateProduct } from '@/lib/actions/products'
 import {
   bulkDeleteProducts,
   bulkUpdateProductCategories,
+  bulkUpdateProductFeatured,
   bulkUpdateProductStatus,
 } from '@/lib/actions/product-bulk'
 import { deleteCategory } from '@/lib/actions/categories'
@@ -511,6 +512,58 @@ describe('Multi-category & Bulk Catalog Actions', () => {
       expect(mockPrimaryUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ category_id: CAT_2 })
       )
+    })
+  })
+
+  describe('bulkUpdateProductFeatured', () => {
+    it('rejects customer users cleanly', async () => {
+      mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'cust-1' } } })
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'customer' } }),
+          }),
+        }),
+      })
+
+      const res = await bulkUpdateProductFeatured({
+        featured: true,
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(res.error).toBe('Unauthorized: Staff or admin access required.')
+    })
+
+    it('updates featured flag across selected products and revalidates catalog', async () => {
+      mockStaffAuth()
+
+      const mockUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockUpdate = vi.fn(() => ({ in: mockUpdateIn }))
+
+      mockFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { id: PROD_1, name: 'P1', slug: 'p1', active: true, category_id: CAT_1 },
+                { id: PROD_2, name: 'P2', slug: 'p2', active: false, category_id: CAT_2 },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({ update: mockUpdate })
+
+      const res = await bulkUpdateProductFeatured({
+        featured: true,
+        selection: { scope: 'ids', productIds: [PROD_1, PROD_2] },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 2 })
+      expect(mockUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ featured: true })
+      )
+      expect(mockUpdateIn).toHaveBeenCalledWith('id', [PROD_1, PROD_2])
+      expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
     })
   })
 

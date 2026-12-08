@@ -5,9 +5,11 @@ import { assertStaffOrAdmin } from '@/lib/actions/admin-guard'
 import {
   bulkProductCategoriesSchema,
   bulkProductDeleteSchema,
+  bulkProductFeaturedSchema,
   bulkProductStatusSchema,
   type BulkProductCategoriesInput,
   type BulkProductDeleteInput,
+  type BulkProductFeaturedInput,
   type BulkProductSelection,
   type BulkProductStatusInput,
 } from '@/lib/validations/product'
@@ -27,6 +29,11 @@ type TargetProduct = {
 }
 
 export type BulkStatusResult = {
+  error: string | null
+  updatedCount?: number
+}
+
+export type BulkFeaturedResult = {
   error: string | null
   updatedCount?: number
 }
@@ -555,6 +562,60 @@ export async function bulkUpdateProductCategories(
   revalidateProductCatalog({
     slugs: targets.map((p) => p.slug),
     includeCategories: true,
+  })
+
+  return { error: null, updatedCount: targets.length }
+}
+
+/**
+ * Server Action: Bulk-set or clear Featured flag on selected products (Staff / Admin only).
+ */
+export async function bulkUpdateProductFeatured(
+  input: BulkProductFeaturedInput
+): Promise<BulkFeaturedResult> {
+  const parsed = bulkProductFeaturedSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid selection payload.' }
+  }
+
+  const supabase = await createClient()
+
+  try {
+    await assertStaffOrAdmin(supabase)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Unauthorized.' }
+  }
+
+  const { targets, error: resolveError } = await resolveTargetProducts(
+    supabase,
+    parsed.data.selection
+  )
+
+  if (resolveError) {
+    return { error: resolveError }
+  }
+
+  if (targets.length === 0) {
+    return { error: 'No matching products found for the current selection.' }
+  }
+
+  const nowIso = new Date().toISOString()
+  const ids = targets.map((p) => p.id)
+
+  for (const chunk of chunkArray(ids, CHUNK_SIZE)) {
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({ featured: parsed.data.featured, updated_at: nowIso })
+      .in('id', chunk)
+
+    if (updateError) {
+      return { error: `Failed to update featured status: ${updateError.message}` }
+    }
+  }
+
+  revalidateProductCatalog({
+    slugs: targets.map((p) => p.slug),
+    includeCategories: false,
   })
 
   return { error: null, updatedCount: targets.length }
