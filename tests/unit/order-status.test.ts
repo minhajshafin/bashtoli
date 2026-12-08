@@ -38,8 +38,14 @@ vi.mock('@/lib/supabase/server', () => ({
   })),
 }))
 
-import { updateOrderStatusAction } from '@/lib/actions/order-status'
-import { orderStatusSchema } from '@/lib/validations/order-status'
+import {
+  bulkUpdateOrderStatusAction,
+  updateOrderStatusAction,
+} from '@/lib/actions/order-status'
+import {
+  bulkOrderStatusSchema,
+  orderStatusSchema,
+} from '@/lib/validations/order-status'
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111'
 const STAFF_ID = '22222222-2222-4222-8222-222222222222'
@@ -275,5 +281,98 @@ describe('Order Status validation & updateOrderStatusAction', () => {
     expect(mockUpdateTag).toHaveBeenCalledWith('categories')
     expect(mockRevalidatePath).toHaveBeenCalledWith(`/admin/products/${PROD_1}`)
     expect(mockEmailSend).not.toHaveBeenCalled()
+  })
+
+  describe('bulkUpdateOrderStatusAction', () => {
+    const ORDER_2 = '66666666-6666-4666-8666-666666666666'
+
+    it('rejects customer accounts and invalid payloads', async () => {
+      expect(
+        bulkOrderStatusSchema.safeParse({ orderIds: [], status: 'confirmed' }).success
+      ).toBe(false)
+
+      setCaller('customer', 'cust-1')
+      const res = await bulkUpdateOrderStatusAction({
+        orderIds: [ORDER_ID],
+        status: 'confirmed',
+      })
+      expect(res.error).toBe('Unauthorized: Staff or admin access required.')
+    })
+
+    it('updates valid orders, logs history, skips incompatible transitions, and restocks on cancel', async () => {
+      const mockUpdateEq = vi.fn().mockResolvedValue({ error: null })
+      const mockHistoryInsert = vi.fn().mockResolvedValue({ error: null })
+
+      mockAdminFrom
+        // 1. fetch selected orders
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { ...BASE_ORDER, id: ORDER_ID, order_number: 'ORD-1', status: 'pending' },
+                { ...BASE_ORDER, id: ORDER_2, order_number: 'ORD-2', status: 'delivered' },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 2. update ORDER_ID -> confirmed
+        .mockReturnValueOnce({
+          update: vi.fn().mockReturnValue({ eq: mockUpdateEq }),
+        })
+        // 3. insert history for ORDER_ID
+        .mockReturnValueOnce({
+          insert: mockHistoryInsert,
+        })
+
+      const res = await bulkUpdateOrderStatusAction({
+        orderIds: [ORDER_ID, ORDER_2],
+        status: 'confirmed',
+      })
+
+      expect(res).toEqual({
+        error: null,
+        updatedCount: 1,
+        unchangedCount: 0,
+        skippedCount: 1,
+        skippedOrderNumbers: ['ORD-2'],
+      })
+      expect(mockRevalidatePath).toHaveBeenCalledWith('/admin/orders')
+
+      // Bulk cancel restocks items via increment_stock
+      mockAdminFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ ...BASE_ORDER, id: ORDER_ID, order_number: 'ORD-1', status: 'confirmed' }],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          update: vi.fn().mockReturnValue({ eq: mockUpdateEq }),
+        })
+        .mockReturnValueOnce({
+          insert: mockHistoryInsert,
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            eq: vi.fn().mockResolvedValue({
+              data: [{ variant_id: VAR_1, qty: 4, product_id: PROD_1 }],
+              error: null,
+            }),
+          }),
+        })
+
+      const cancelRes = await bulkUpdateOrderStatusAction({
+        orderIds: [ORDER_ID],
+        status: 'cancelled',
+      })
+      expect(cancelRes.updatedCount).toBe(1)
+      expect(mockAdminRpc).toHaveBeenCalledWith('increment_stock', {
+        p_variant_id: VAR_1,
+        p_qty: 4,
+      })
+    })
   })
 })

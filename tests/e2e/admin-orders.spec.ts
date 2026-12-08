@@ -70,5 +70,22 @@ test.describe('Admin Order Lifecycle & Fulfillment', () => {
 
     const historySection = page.getByRole('heading', { name: 'Status History' }).locator('..')
     await expect(historySection).toContainText('Confirmed', { timeout: 10000 })
+
+    // 6. Navigate back to /admin/orders, select the order via checkbox, and bulk-ship it
+    await page.goto('/admin/orders')
+    await expect(page.getByRole('heading', { name: 'Orders', level: 1 })).toBeVisible()
+    await page.fill('#admin-orders-search', targetOrder.order_number)
+    await page.getByRole('button', { name: 'Filter' }).click()
+
+    const orderCheckbox = page.getByRole('checkbox', {
+      name: `Select order ${targetOrder.order_number}`,
+    })
+    await expect(orderCheckbox).toBeVisible({ timeout: 15000 })
+    await orderCheckbox.click()
+    await expect(page.getByText('1 selected')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Ship', exact: true }).click()
+    const orderRow = page.locator('tr', { hasText: targetOrder.order_number })
+    await expect(orderRow).toContainText(/shipped/i, { timeout: 10000 })
   })
 })

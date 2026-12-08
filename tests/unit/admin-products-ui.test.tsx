@@ -9,6 +9,7 @@ const mockToggleProductFeatured = vi.fn()
 const mockDeleteProduct = vi.fn()
 const mockBulkUpdateProductStatus = vi.fn()
 const mockBulkUpdateProductFeatured = vi.fn()
+const mockBulkUpdateProductPrices = vi.fn()
 const mockBulkUpdateProductCategories = vi.fn()
 const mockBulkDeleteProducts = vi.fn()
 const mockUpdateVariantsBulk = vi.fn()
@@ -69,6 +70,8 @@ vi.mock('@/lib/actions/product-bulk', () => ({
   bulkUpdateProductStatus: (...args: unknown[]) => mockBulkUpdateProductStatus(...args),
   bulkUpdateProductFeatured: (...args: unknown[]) =>
     mockBulkUpdateProductFeatured(...args),
+  bulkUpdateProductPrices: (...args: unknown[]) =>
+    mockBulkUpdateProductPrices(...args),
   bulkUpdateProductCategories: (...args: unknown[]) =>
     mockBulkUpdateProductCategories(...args),
   bulkDeleteProducts: (...args: unknown[]) => mockBulkDeleteProducts(...args),
@@ -436,6 +439,53 @@ describe('Admin Products Multi-Category & Bulk Selection UI', () => {
     expect(
       screen.getByRole('link', { name: 'View 0 products in Gift & Craft' })
     ).toHaveAttribute('href', '/admin/products?category=gift-craft')
+  })
+
+  it('ProductList opens BulkPriceDialog, renders Before -> After preview, and submits bulkUpdateProductPrices', async () => {
+    mockBulkUpdateProductPrices.mockResolvedValueOnce({
+      error: null,
+      updatedCount: 2,
+    })
+
+    renderWithProviders(
+      <ProductList
+        products={SAMPLE_PRODUCTS}
+        categories={[CAT_NOTEBOOKS, CAT_GIFT]}
+        totalCount={2}
+        currentFilters={{ status: 'all', search: '', category: 'all' }}
+      />
+    )
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Select all products on this page' })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Price' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Edit Prices' })
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Percentage Adjustment (%)'), {
+      target: { value: '10' },
+    })
+    expect(screen.getByText('Tk 495')).toBeInTheDocument()
+    expect(screen.getByText('Tk 242')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 2 products' }))
+
+    await waitFor(() => {
+      expect(mockBulkUpdateProductPrices).toHaveBeenCalledWith({
+        mode: 'adjust_percent',
+        value: 10,
+        roundToInteger: true,
+        updateAllVariants: false,
+        selection: {
+          scope: 'ids',
+          productIds: [SAMPLE_PRODUCTS[0].id, SAMPLE_PRODUCTS[1].id],
+        },
+      })
+    })
+    expect(mockRouterRefresh).toHaveBeenCalled()
   })
 
   it('ProductStudioHeader shows live title, Preview link instead of View Store, and unified Save button', () => {

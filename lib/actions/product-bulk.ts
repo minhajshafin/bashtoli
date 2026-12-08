@@ -6,13 +6,20 @@ import {
   bulkProductCategoriesSchema,
   bulkProductDeleteSchema,
   bulkProductFeaturedSchema,
+  bulkProductPriceSchema,
   bulkProductStatusSchema,
   type BulkProductCategoriesInput,
   type BulkProductDeleteInput,
   type BulkProductFeaturedInput,
+  type BulkProductPriceInput,
   type BulkProductSelection,
   type BulkProductStatusInput,
 } from '@/lib/validations/product'
+import {
+  computeAdjustedPrice,
+  MAX_PRODUCT_PRICE,
+  MIN_PRODUCT_PRICE,
+} from '@/lib/utils/bulk-price'
 import {
   escapeLikePattern,
   extractProductImageStoragePaths,
@@ -26,6 +33,7 @@ type TargetProduct = {
   slug: string
   active: boolean
   category_id?: string | null
+  base_price?: number
 }
 
 export type BulkStatusResult = {
@@ -34,6 +42,11 @@ export type BulkStatusResult = {
 }
 
 export type BulkFeaturedResult = {
+  error: string | null
+  updatedCount?: number
+}
+
+export type BulkPriceResult = {
   error: string | null
   updatedCount?: number
 }
@@ -74,7 +87,7 @@ async function resolveTargetProducts(
     for (const chunk of chunkArray(uniqueIds, CHUNK_SIZE)) {
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, slug, active, category_id')
+        .select('id, name, slug, active, category_id, base_price')
         .in('id', chunk)
 
       if (error) {
@@ -117,8 +130,8 @@ async function resolveTargetProducts(
     const runPageQuery = async (useJoinTable: boolean) => {
       const selectCols =
         categoryIdFilter && useJoinTable
-          ? 'id, name, slug, active, category_id, product_categories!inner(category_id)'
-          : 'id, name, slug, active, category_id'
+          ? 'id, name, slug, active, category_id, base_price, product_categories!inner(category_id)'
+          : 'id, name, slug, active, category_id, base_price'
 
       let query = supabase
         .from('products')
@@ -610,6 +623,162 @@ export async function bulkUpdateProductFeatured(
 
     if (updateError) {
       return { error: `Failed to update featured status: ${updateError.message}` }
+    }
+  }
+
+  revalidateProductCatalog({
+    slugs: targets.map((p) => p.slug),
+    includeCategories: false,
+  })
+
+  return { error: null, updatedCount: targets.length }
+}
+
+/**
+ * Server Action: Bulk-adjust base prices (and synchronized variants) for selected products.
+ * Validates all computed prices upfront before committing any database updates.
+ */
+export async function bulkUpdateProductPrices(
+  input: BulkProductPriceInput
+): Promise<BulkPriceResult> {
+  const parsed = bulkProductPriceSchema.safeParse(input)
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid price adjustment payload.' }
+  }
+
+  const { mode, value, roundToInteger, updateAllVariants, selection } = parsed.data
+  const supabase = await createClient()
+
+  try {
+    await assertStaffOrAdmin(supabase)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Unauthorized.' }
+  }
+
+  const { targets, error: resolveError } = await resolveTargetProducts(supabase, selection)
+  if (resolveError) {
+    return { error: resolveError }
+  }
+
+  if (targets.length === 0) {
+    return { error: 'No matching products found for the current selection.' }
+  }
+
+  type VariantPriceRow = { id: string; product_id: string; price: number }
+  const variantsByProduct = new Map<string, VariantPriceRow[]>()
+  const targetIds = targets.map((p) => p.id)
+
+  for (const chunk of chunkArray(targetIds, CHUNK_SIZE)) {
+    const { data: variantRows, error: variantErr } = await supabase
+      .from('product_variants')
+      .select('id, product_id, price')
+      .in('product_id', chunk)
+
+    if (variantErr) {
+      return { error: `Failed to load product variants: ${variantErr.message}` }
+    }
+
+    for (const row of variantRows ?? []) {
+      const list = variantsByProduct.get(row.product_id) ?? []
+      list.push(row)
+      variantsByProduct.set(row.product_id, list)
+    }
+  }
+
+  // Compute and validate all resulting product + variant prices before writing anything
+  const productIdsByNextPrice = new Map<number, string[]>()
+  const variantIdsByNextPrice = new Map<number, string[]>()
+
+  for (const product of targets) {
+    const currentBase = Number(product.base_price ?? 0)
+    const nextBase = computeAdjustedPrice(currentBase, mode, value, roundToInteger)
+
+    if (
+      !Number.isFinite(nextBase) ||
+      nextBase < MIN_PRODUCT_PRICE ||
+      nextBase > MAX_PRODUCT_PRICE
+    ) {
+      return {
+        error: `Cannot update "${product.name}": resulting price (Tk ${nextBase}) must be between ${MIN_PRODUCT_PRICE} and ${MAX_PRODUCT_PRICE.toLocaleString()}.`,
+      }
+    }
+
+    const prodGroup = productIdsByNextPrice.get(nextBase) ?? []
+    prodGroup.push(product.id)
+    productIdsByNextPrice.set(nextBase, prodGroup)
+
+    const variants = variantsByProduct.get(product.id) ?? []
+    if (variants.length === 0) continue
+
+    if (updateAllVariants) {
+      for (const variant of variants) {
+        const nextVarPrice = computeAdjustedPrice(
+          Number(variant.price),
+          mode,
+          value,
+          roundToInteger
+        )
+        if (
+          !Number.isFinite(nextVarPrice) ||
+          nextVarPrice < MIN_PRODUCT_PRICE ||
+          nextVarPrice > MAX_PRODUCT_PRICE
+        ) {
+          return {
+            error: `Cannot update variant on "${product.name}": resulting price (Tk ${nextVarPrice}) must be between ${MIN_PRODUCT_PRICE} and ${MAX_PRODUCT_PRICE.toLocaleString()}.`,
+          }
+        }
+        const varGroup = variantIdsByNextPrice.get(nextVarPrice) ?? []
+        varGroup.push(variant.id)
+        variantIdsByNextPrice.set(nextVarPrice, varGroup)
+      }
+    } else if (variants.length === 1) {
+      const varGroup = variantIdsByNextPrice.get(nextBase) ?? []
+      varGroup.push(variants[0].id)
+      variantIdsByNextPrice.set(nextBase, varGroup)
+    } else {
+      const matchingOldBase = variants.filter(
+        (v) => Number(v.price) === currentBase
+      )
+      const toSync =
+        matchingOldBase.length > 0
+          ? matchingOldBase
+          : variants.every((v) => Number(v.price) === Number(variants[0].price))
+            ? variants
+            : []
+
+      for (const variant of toSync) {
+        const varGroup = variantIdsByNextPrice.get(nextBase) ?? []
+        varGroup.push(variant.id)
+        variantIdsByNextPrice.set(nextBase, varGroup)
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString()
+
+  for (const [nextPrice, prodIds] of productIdsByNextPrice) {
+    for (const chunk of chunkArray(prodIds, CHUNK_SIZE)) {
+      const { error: updateErr } = await supabase
+        .from('products')
+        .update({ base_price: nextPrice, updated_at: nowIso })
+        .in('id', chunk)
+
+      if (updateErr) {
+        return { error: `Failed to update product prices: ${updateErr.message}` }
+      }
+    }
+  }
+
+  for (const [nextPrice, varIds] of variantIdsByNextPrice) {
+    for (const chunk of chunkArray(varIds, CHUNK_SIZE)) {
+      const { error: varUpdateErr } = await supabase
+        .from('product_variants')
+        .update({ price: nextPrice, updated_at: nowIso })
+        .in('id', chunk)
+
+      if (varUpdateErr) {
+        return { error: `Failed to sync variant prices: ${varUpdateErr.message}` }
+      }
     }
   }
 

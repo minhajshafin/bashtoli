@@ -9,6 +9,7 @@ import {
   Copy,
   Check,
   Package,
+  Banknote,
   CheckCircle2,
   FileEdit,
   FolderTree,
@@ -20,14 +21,17 @@ import {
 import { useToast } from '@/components/ui/toast'
 import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
 import { BulkCategoryDialog } from '@/components/admin/bulk-category-dialog'
+import { BulkPriceDialog } from '@/components/admin/bulk-price-dialog'
 import {
   bulkDeleteProducts,
   bulkUpdateProductCategories,
   bulkUpdateProductFeatured,
+  bulkUpdateProductPrices,
   bulkUpdateProductStatus,
 } from '@/lib/actions/product-bulk'
 import type {
   BulkProductCategoryMode,
+  BulkProductPriceMode,
   BulkProductSelection,
 } from '@/lib/validations/product'
 import {
@@ -85,6 +89,7 @@ export function ProductList({
   const [featuredOverrides, setFeaturedOverrides] = useState<Map<string, boolean>>(() => new Map())
   const [isBulkPending, setIsBulkPending] = useState(false)
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false)
+  const [isPriceDialogOpen, setIsPriceDialogOpen] = useState(false)
 
   const normalizedStatus = normalizeStatusFilter(currentFilters?.status)
   const trimmedSearch = currentFilters?.search?.trim() || ''
@@ -439,6 +444,35 @@ export function ProductList({
     router.refresh()
   }
 
+  const handleBulkPrice = async (payload: {
+    mode: BulkProductPriceMode
+    value: number
+    roundToInteger: boolean
+    updateAllVariants: boolean
+  }) => {
+    if (!hasAnySelection || isBulkPending) return
+
+    setIsBulkPending(true)
+    const res = await bulkUpdateProductPrices({
+      ...payload,
+      selection: buildSelectionPayload(),
+    })
+    setIsBulkPending(false)
+
+    if (res.error) {
+      toast(res.error, 'error')
+      return
+    }
+
+    setIsPriceDialogOpen(false)
+    const updatedCount = res.updatedCount ?? selectedCount
+    toast(
+      `Updated prices for ${updatedCount} product${updatedCount === 1 ? '' : 's'}.`,
+      'success'
+    )
+    router.refresh()
+  }
+
   const handleBulkDelete = async () => {
     if (!hasAnySelection || isBulkPending) return
 
@@ -627,6 +661,16 @@ export function ProductList({
             >
               <FolderTree className="h-3.5 w-3.5" aria-hidden="true" />
               Edit Categories
+            </button>
+
+            <button
+              type="button"
+              disabled={isBulkPending}
+              onClick={() => setIsPriceDialogOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-adm-border bg-adm-surface px-3.5 py-2 text-xs font-semibold text-adm-fg transition-colors hover:bg-adm-surface-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
+              Edit Price
             </button>
 
             <button
@@ -914,6 +958,15 @@ export function ProductList({
         isPending={isBulkPending}
         onClose={() => setIsCategoryDialogOpen(false)}
         onApply={handleBulkCategories}
+      />
+
+      <BulkPriceDialog
+        isOpen={isPriceDialogOpen}
+        selectedCount={selectedCount}
+        selectedProductsPreview={visibleSelectedProducts}
+        isPending={isBulkPending}
+        onClose={() => setIsPriceDialogOpen(false)}
+        onApply={handleBulkPrice}
       />
     </div>
   )

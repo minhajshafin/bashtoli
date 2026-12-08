@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useTransition } from 'react'
+import React, { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import {
@@ -15,7 +15,14 @@ import {
 } from 'lucide-react'
 import type { AdminOrderSummary } from '@/lib/queries/orders'
 import { downloadOrdersCSV } from '@/lib/utils/order-csv'
+import { bulkUpdateOrderStatusAction } from '@/lib/actions/order-status'
+import { useToast } from '@/components/ui/toast'
+import { useAdminConfirm } from '@/components/admin/admin-confirm-dialog'
 import { OrderStatusBadge } from '@/components/admin/order-status-badge'
+import {
+  OrderBulkToolbar,
+  type BulkOrderStatusTarget,
+} from '@/components/admin/order-bulk-toolbar'
 
 interface OrderListProps {
   orders: AdminOrderSummary[]
@@ -36,14 +43,152 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const { toast } = useToast()
+  const confirm = useAdminConfirm()
   const [isPending, startTransition] = useTransition()
+  const lastInteractedIndexRef = useRef<number | null>(null)
+  const shiftKeyRef = useRef(false)
 
   const [searchVal, setSearchVal] = useState(searchParams.get('search') || '')
   const [statusVal, setStatusVal] = useState(searchParams.get('status') || '')
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [isBulkPending, setIsBulkPending] = useState(false)
 
   const currentPage = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1)
   const totalPages = Math.ceil(totalCount / pageSize)
+  const ordersSignature = orders.map((o) => `${o.id}:${o.status}`).join(',')
+  const [prevOrdersSignature, setPrevOrdersSignature] = useState(ordersSignature)
+  if (prevOrdersSignature !== ordersSignature) {
+    setPrevOrdersSignature(ordersSignature)
+    const currentIdSet = new Set(orders.map((o) => o.id))
+    setSelectedIds((prev) => {
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (currentIdSet.has(id)) next.add(id)
+      }
+      return next
+    })
+  }
+
+  useEffect(() => {
+    lastInteractedIndexRef.current = null
+  }, [ordersSignature])
+
+  const selectedCount = selectedIds.size
+  const allSelected = orders.length > 0 && selectedCount === orders.length
+  const someSelected = selectedCount > 0 && !allSelected
+
+  const toggleSelectAll = () => {
+    lastInteractedIndexRef.current = null
+    if (allSelected) {
+      setSelectedIds(new Set())
+      return
+    }
+    setSelectedIds(new Set(orders.map((o) => o.id)))
+  }
+
+  const toggleOrderSelection = (
+    orderId: string,
+    rowIndex: number,
+    isShiftClick: boolean
+  ) => {
+    const anchorIndex = lastInteractedIndexRef.current
+    if (
+      isShiftClick &&
+      anchorIndex !== null &&
+      anchorIndex >= 0 &&
+      anchorIndex < orders.length
+    ) {
+      const start = Math.min(anchorIndex, rowIndex)
+      const end = Math.max(anchorIndex, rowIndex)
+      const rangeIds = orders.slice(start, end + 1).map((o) => o.id)
+      const targetChecked = !selectedIds.has(orderId)
+
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        for (const id of rangeIds) {
+          if (targetChecked) next.add(id)
+          else next.delete(id)
+        }
+        return next
+      })
+      lastInteractedIndexRef.current = rowIndex
+      return
+    }
+
+    lastInteractedIndexRef.current = rowIndex
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(orderId)) next.delete(orderId)
+      else next.add(orderId)
+      return next
+    })
+  }
+
+  const handleBulkOrderStatus = async (targetStatus: BulkOrderStatusTarget) => {
+    if (selectedCount === 0 || isBulkPending) return
+
+    if (targetStatus === 'cancelled') {
+      const confirmed = await confirm({
+        title: `Cancel ${selectedCount} order${selectedCount === 1 ? '' : 's'}?`,
+        description:
+          'Cancelling orders records a cancelled status history entry, restores variant stock, and cannot be undone. Orders already delivered or cancelled will be skipped.',
+        confirmText: selectedCount === 1 ? 'Cancel Order' : 'Cancel Orders',
+        cancelText: 'Keep Orders',
+        variant: 'danger',
+      })
+      if (!confirmed) return
+    } else if (targetStatus === 'delivered') {
+      const confirmed = await confirm({
+        title: `Mark ${selectedCount} order${selectedCount === 1 ? '' : 's'} as Delivered?`,
+        description:
+          'Delivered is a final order status and cannot be changed afterward. Orders not currently Shipped or Out for Delivery will be skipped.',
+        confirmText: 'Mark Delivered',
+        cancelText: 'Cancel',
+        variant: 'warning',
+      })
+      if (!confirmed) return
+    }
+
+    setIsBulkPending(true)
+    const res = await bulkUpdateOrderStatusAction({
+      orderIds: Array.from(selectedIds),
+      status: targetStatus,
+    })
+    setIsBulkPending(false)
+
+    if (res.error) {
+      toast(res.error, 'error')
+      return
+    }
+
+    const updated = res.updatedCount ?? 0
+    const skipped = res.skippedCount ?? 0
+    const statusLabel = targetStatus.replace(/_/g, ' ')
+
+    if (updated > 0 && skipped > 0) {
+      toast(
+        `Updated ${updated} order${updated === 1 ? '' : 's'} to ${statusLabel}. Skipped ${skipped} incompatible order${skipped === 1 ? '' : 's'}.`,
+        'info'
+      )
+    } else if (updated > 0) {
+      toast(
+        `Updated ${updated} order${updated === 1 ? '' : 's'} to ${statusLabel}.`,
+        'success'
+      )
+    } else if (skipped > 0) {
+      toast(
+        `No orders updated: ${skipped} selected order${skipped === 1 ? '' : 's'} cannot transition to ${statusLabel}.`,
+        'info'
+      )
+    } else {
+      toast(`Selected orders are already ${statusLabel}.`, 'info')
+    }
+
+    setSelectedIds(new Set())
+    router.refresh()
+  }
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text)
@@ -153,12 +298,23 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
         </form>
       </search>
 
-      <div className="overflow-hidden bg-adm-surface border border-adm-border rounded-2xl shadow-subtle">
+      <div className="bg-adm-surface border border-adm-border rounded-2xl shadow-subtle">
+        <OrderBulkToolbar
+          totalVisible={orders.length}
+          selectedCount={selectedCount}
+          allSelected={allSelected}
+          someSelected={someSelected}
+          isPending={isBulkPending}
+          onToggleSelectAll={toggleSelectAll}
+          onUpdateStatus={handleBulkOrderStatus}
+          onClear={() => setSelectedIds(new Set())}
+        />
+
         <div
           tabIndex={0}
           role="region"
           aria-labelledby="orders-table-caption"
-          className="admin-table-region"
+          className="admin-table-region rounded-b-2xl"
         >
           <table className="admin-responsive-table w-full border-collapse text-left text-sm text-adm-fg-2">
             <caption id="orders-table-caption" className="sr-only">
@@ -166,6 +322,9 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
             </caption>
             <thead>
               <tr className="border-b border-adm-border bg-adm-surface-2/70 text-adm-muted text-xs font-medium">
+                <th scope="col" className="w-12 pl-4 sm:pl-6 pr-2 py-3">
+                  <span className="sr-only">Select</span>
+                </th>
                 <th scope="col" className="px-3.5 py-3">Order #</th>
                 <th scope="col" className="px-3 py-3">Date</th>
                 <th scope="col" className="px-3 py-3">Customer</th>
@@ -179,7 +338,7 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
             <tbody className="divide-y divide-adm-border">
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-14 px-4">
+                  <td colSpan={9} className="text-center py-14 px-4">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-adm-surface-2 border border-adm-border text-adm-muted">
                         <Inbox className="h-5 w-5" aria-hidden="true" />
@@ -189,7 +348,8 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
                   </td>
                 </tr>
               ) : (
-                orders.map((o) => {
+                orders.map((o, rowIndex) => {
+                  const rowChecked = selectedIds.has(o.id)
                   const dateStr = new Date(o.created_at).toLocaleDateString('en-US', {
                     month: 'short',
                     day: 'numeric',
@@ -199,7 +359,33 @@ export function OrderList({ orders, totalCount, pageSize }: OrderListProps) {
                   })
 
                   return (
-                    <tr key={o.id} className="hover:bg-adm-surface-2/60 transition-colors">
+                    <tr
+                      key={o.id}
+                      className={`transition-colors ${
+                        rowChecked
+                          ? 'bg-adm-accent-tint/25 hover:bg-adm-accent-tint/40'
+                          : 'hover:bg-adm-surface-2/60'
+                      }`}
+                    >
+                      <td data-label="Select" className="pl-4 sm:pl-6 pr-2 py-3.5 align-middle">
+                        <label className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:justify-start cursor-pointer -my-2">
+                          <input
+                            type="checkbox"
+                            checked={rowChecked}
+                            onClick={(e) => {
+                              shiftKeyRef.current = e.shiftKey
+                            }}
+                            onChange={() => {
+                              const isShift = shiftKeyRef.current
+                              shiftKeyRef.current = false
+                              toggleOrderSelection(o.id, rowIndex, isShift)
+                            }}
+                            aria-label={`Select order ${o.order_number}`}
+                            className="h-4 w-4 rounded border-adm-input-border accent-adm-accent cursor-pointer focus-visible:outline-2 focus-visible:outline-adm-accent focus-visible:outline-offset-2"
+                          />
+                        </label>
+                      </td>
+
                       <th scope="row" className="px-3.5 py-3.5 font-semibold text-adm-fg whitespace-nowrap text-left">
                         <div className="inline-flex items-center gap-1.5 font-mono text-xs text-adm-fg bg-adm-surface-2 px-2.5 py-1 rounded-lg border border-adm-border">
                           <span>{o.order_number}</span>

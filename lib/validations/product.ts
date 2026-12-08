@@ -88,6 +88,46 @@ export const bulkProductFeaturedSchema = z.object({
   featured: z.boolean(),
 })
 
+export const bulkProductPriceModeSchema = z.enum([
+  'set',
+  'adjust_amount',
+  'adjust_percent',
+])
+
+export const bulkProductPriceSchema = z
+  .object({
+    selection: bulkProductSelectionSchema,
+    mode: bulkProductPriceModeSchema,
+    value: z.coerce
+      .number('Price value must be a number')
+      .finite('Price value must be finite'),
+    roundToInteger: z.boolean().optional().default(true),
+    updateAllVariants: z.boolean().optional().default(false),
+  })
+  .refine(
+    (data) => data.mode !== 'set' || (data.value >= 0 && data.value <= 1000000),
+    {
+      message: 'Exact price must be between 0 and 1,000,000.',
+      path: ['value'],
+    }
+  )
+  .refine(
+    (data) => data.mode !== 'adjust_percent' || (data.value > -100 && data.value <= 1000),
+    {
+      message: 'Percentage adjustment must be greater than -100% and at most 1000%.',
+      path: ['value'],
+    }
+  )
+  .refine(
+    (data) =>
+      data.mode !== 'adjust_amount' ||
+      (data.value >= -1000000 && data.value <= 1000000),
+    {
+      message: 'Amount adjustment must be between -1,000,000 and 1,000,000.',
+      path: ['value'],
+    }
+  )
+
 export const bulkProductDeleteSchema = z.object({
   selection: bulkProductSelectionSchema,
 })
@@ -117,6 +157,8 @@ export type BulkProductSelection = z.infer<typeof bulkProductSelectionSchema>
 export type BulkProductSelectionInput = z.input<typeof bulkProductSelectionSchema>
 export type BulkProductStatusInput = z.input<typeof bulkProductStatusSchema>
 export type BulkProductFeaturedInput = z.input<typeof bulkProductFeaturedSchema>
+export type BulkProductPriceMode = z.infer<typeof bulkProductPriceModeSchema>
+export type BulkProductPriceInput = z.input<typeof bulkProductPriceSchema>
 export type BulkProductDeleteInput = z.input<typeof bulkProductDeleteSchema>
 export type BulkProductCategoryMode = z.infer<typeof bulkProductCategoryModeSchema>
 export type BulkProductCategoriesInput = z.input<typeof bulkProductCategoriesSchema>

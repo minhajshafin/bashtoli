@@ -215,6 +215,18 @@ test.describe('Admin Multi-Category & Bulk Product Actions', () => {
       page.getByRole('switch', { name: `Toggle ${prod2Name} featured` })
     ).toHaveAttribute('aria-checked', 'true', { timeout: 10000 })
 
+    // Bulk-set exact price via Edit Price dialog
+    await page.getByRole('button', { name: 'Edit Price' }).click()
+    const priceDialog = page.getByRole('dialog')
+    await expect(
+      priceDialog.getByRole('heading', { name: 'Edit Prices' })
+    ).toBeVisible()
+    await priceDialog.getByRole('radio', { name: 'Set Price' }).click()
+    await priceDialog.getByLabel('New Base Price (BDT)').fill('250')
+    await priceDialog.getByRole('button', { name: 'Apply to 2 products' }).click()
+    await expect(priceDialog).toBeHidden({ timeout: 10000 })
+    await expect(page.getByText('Tk 250.00')).toHaveCount(2, { timeout: 10000 })
+
     // Attempt Delete while prod1 is Active -> prompts Change to Draft
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect(

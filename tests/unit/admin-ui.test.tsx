@@ -6,6 +6,7 @@ const mockRouterPush = vi.fn()
 const mockRouterReplace = vi.fn()
 const mockRouterRefresh = vi.fn()
 const mockUpdateOrderStatusAction = vi.fn()
+const mockBulkUpdateOrderStatusAction = vi.fn()
 const mockDownloadOrdersCSV = vi.fn()
 const mockDemoteUserAction = vi.fn()
 const mockPromoteUserAction = vi.fn()
@@ -45,6 +46,8 @@ vi.mock('next/link', () => ({
 
 vi.mock('@/lib/actions/order-status', () => ({
   updateOrderStatusAction: (...args: unknown[]) => mockUpdateOrderStatusAction(...args),
+  bulkUpdateOrderStatusAction: (...args: unknown[]) =>
+    mockBulkUpdateOrderStatusAction(...args),
 }))
 
 vi.mock('@/lib/utils/order-csv', () => ({
@@ -241,6 +244,60 @@ describe('Admin UI components', () => {
 
       expect(screen.getByText('No orders found')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+    })
+
+    it('supports multi-select checkboxes and bulk order status updates with confirmation on Cancel', async () => {
+      mockBulkUpdateOrderStatusAction.mockResolvedValue({
+        error: null,
+        updatedCount: 2,
+        unchangedCount: 0,
+        skippedCount: 0,
+        skippedOrderNumbers: [],
+      })
+
+      const twoOrders: AdminOrderSummary[] = [
+        { ...SAMPLE_ORDERS[0], id: '11111111-1111-4111-8111-111111111111' },
+        {
+          ...SAMPLE_ORDERS[0],
+          id: '22222222-2222-4222-8222-222222222222',
+          order_number: 'ORD-20261202-0002',
+          status: 'confirmed',
+        },
+      ]
+
+      renderWithAdminProviders(
+        <OrderList orders={twoOrders} totalCount={2} pageSize={20} />
+      )
+
+      fireEvent.click(
+        screen.getByRole('checkbox', { name: 'Select all orders on this page' })
+      )
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      await waitFor(() => {
+        expect(mockBulkUpdateOrderStatusAction).toHaveBeenCalledWith({
+          orderIds: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+          status: 'confirmed',
+        })
+      })
+      expect(mockRouterRefresh).toHaveBeenCalled()
+
+      // Reselect and test Cancel confirmation dialog
+      fireEvent.click(
+        screen.getByRole('checkbox', { name: 'Select order ORD-20261202-0001' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Orders' }))
+      expect(screen.getByText('Cancel 1 order?')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Order' }))
+
+      await waitFor(() => {
+        expect(mockBulkUpdateOrderStatusAction).toHaveBeenLastCalledWith({
+          orderIds: ['11111111-1111-4111-8111-111111111111'],
+          status: 'cancelled',
+        })
+      })
     })
   })
 

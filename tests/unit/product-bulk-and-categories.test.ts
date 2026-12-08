@@ -35,6 +35,7 @@ import {
   bulkDeleteProducts,
   bulkUpdateProductCategories,
   bulkUpdateProductFeatured,
+  bulkUpdateProductPrices,
   bulkUpdateProductStatus,
 } from '@/lib/actions/product-bulk'
 import { deleteCategory } from '@/lib/actions/categories'
@@ -564,6 +565,113 @@ describe('Multi-category & Bulk Catalog Actions', () => {
       )
       expect(mockUpdateIn).toHaveBeenCalledWith('id', [PROD_1, PROD_2])
       expect(mockUpdateTag).toHaveBeenCalledWith('featured-products')
+    })
+  })
+
+  describe('bulkUpdateProductPrices', () => {
+    it('rejects customer users and out-of-range resulting prices before writing', async () => {
+      mockGetUser.mockResolvedValueOnce({ data: { user: { id: 'cust-1' } } })
+      mockFrom.mockReturnValueOnce({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({ data: { role: 'customer' } }),
+          }),
+        }),
+      })
+
+      const custRes = await bulkUpdateProductPrices({
+        mode: 'set',
+        value: 200,
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(custRes.error).toBe('Unauthorized: Staff or admin access required.')
+
+      mockStaffAuth()
+      mockFrom
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [{ id: PROD_1, name: 'Cheap Eraser', slug: 'eraser', active: true, base_price: 20 }],
+              error: null,
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({ data: [], error: null }),
+          }),
+        })
+
+      const negRes = await bulkUpdateProductPrices({
+        mode: 'adjust_amount',
+        value: -50,
+        selection: { scope: 'ids', productIds: [PROD_1] },
+      })
+      expect(negRes.error).toContain('Cannot update "Cheap Eraser"')
+    })
+
+    it('adjusts base_price by percent and syncs single/matching variants while preserving custom variants', async () => {
+      mockStaffAuth()
+
+      const mockProdUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockProdUpdate = vi.fn(() => ({ in: mockProdUpdateIn }))
+      const mockVarUpdateIn = vi.fn().mockResolvedValue({ error: null })
+      const mockVarUpdate = vi.fn(() => ({ in: mockVarUpdateIn }))
+
+      mockFrom
+        // 1. resolve targets
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { id: PROD_1, name: 'Notebook', slug: 'nb', active: true, base_price: 100 },
+                { id: PROD_2, name: 'Pen Set', slug: 'ps', active: true, base_price: 200 },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 2. fetch variants
+        .mockReturnValueOnce({
+          select: () => ({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { id: 'v1', product_id: PROD_1, price: 100 },
+                { id: 'v2a', product_id: PROD_2, price: 200 },
+                { id: 'v2b', product_id: PROD_2, price: 350 },
+              ],
+              error: null,
+            }),
+          }),
+        })
+        // 3. update PROD_1 base_price (110)
+        .mockReturnValueOnce({ update: mockProdUpdate })
+        // 4. update PROD_2 base_price (220)
+        .mockReturnValueOnce({ update: mockProdUpdate })
+        // 5. sync v1 -> 110
+        .mockReturnValueOnce({ update: mockVarUpdate })
+        // 6. sync v2a -> 220 (v2b stays at 350)
+        .mockReturnValueOnce({ update: mockVarUpdate })
+
+      const res = await bulkUpdateProductPrices({
+        mode: 'adjust_percent',
+        value: 10,
+        roundToInteger: true,
+        updateAllVariants: false,
+        selection: { scope: 'ids', productIds: [PROD_1, PROD_2] },
+      })
+
+      expect(res).toEqual({ error: null, updatedCount: 2 })
+      expect(mockProdUpdate).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ base_price: 110 })
+      )
+      expect(mockProdUpdate).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ base_price: 220 })
+      )
+      expect(mockVarUpdateIn).toHaveBeenNthCalledWith(1, 'id', ['v1'])
+      expect(mockVarUpdateIn).toHaveBeenNthCalledWith(2, 'id', ['v2a'])
     })
   })
 
